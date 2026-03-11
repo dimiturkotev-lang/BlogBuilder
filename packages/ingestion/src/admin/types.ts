@@ -252,3 +252,184 @@ export interface Gpt2RegenerateActionResult {
   /** Populated only when `guard.allowed: true`. */
   context?: Gpt2RegenerationContext
 }
+
+// ─── Run-action input types ───────────────────────────────────────────────────
+//
+// These are the typed inputs the Phase 6 admin panel passes to each callable
+// backend action. Each shape maps to exactly one user intent:
+//   StartGpt1RunInput   → submit a new GPT 1 payload for the first time.
+//   StartGpt2RunInput   → submit a new GPT 2 payload for the first time.
+//   RetryGpt1RunInput   → re-submit an identical GPT 1 payload after a failure.
+//   RetryGpt2RunInput   → re-submit an identical GPT 2 payload after a failure.
+//   RegenerateGpt1Input → ingest a *new* GPT 1 output after the brief was reset.
+//   RegenerateGpt2Input → ingest a *new* GPT 2 output as a new draft version.
+
+/**
+ * Input for starting a first-time GPT 1 ingestion run.
+ * `payload` is the raw JSON object returned by the GPT 1 agent.
+ */
+export interface StartGpt1RunInput {
+  /** UUID of the content_requests row this run targets. */
+  content_request_id: string
+  /**
+   * Raw GPT 1 JSON output — passed as-is to the ingestGpt1 orchestrator.
+   * The orchestrator runs Zod validation internally; callers do not pre-validate.
+   */
+  payload: unknown
+}
+
+/**
+ * Input for starting a first-time GPT 2 ingestion run.
+ */
+export interface StartGpt2RunInput {
+  /** UUID of the content_requests row this run targets. */
+  content_request_id: string
+  /**
+   * UUID of the writer_handoffs row that provides the GPT 2 input context.
+   * Must match the `handoff_id` field embedded in `payload`.
+   */
+  handoff_id: string
+  /**
+   * Raw GPT 2 JSON output — passed as-is to the ingestGpt2 orchestrator.
+   */
+  payload: unknown
+}
+
+/**
+ * Input for retrying a failed GPT 1 run.
+ *
+ * "Retry" means re-submitting the identical payload from the failed run.
+ * The idempotency layer handles what happens:
+ *   - No rows exist from the failed run → proceeds as a new ingestion.
+ *   - Rows somehow exist (edge case) → detected as duplicate_retry; safe no-op.
+ */
+export interface RetryGpt1RunInput {
+  /** UUID of the content_requests row the failed run targeted. */
+  content_request_id: string
+  /**
+   * The exact same raw payload object that was submitted in the failed run.
+   * Do NOT modify it — doing so changes the payload hash and bypasses the
+   * idempotency semantics, turning a retry into an implicit regeneration.
+   */
+  original_payload: unknown
+  /**
+   * The `status` field from the most recent IngestionRunRecord for this
+   * content_request. Used by the pre-flight guard to decide whether a retry
+   * is meaningful (e.g. blocks retry if last run already succeeded).
+   */
+  last_run_status: string | null
+}
+
+/**
+ * Input for retrying a failed GPT 2 run.
+ * Same semantics as RetryGpt1RunInput — see its doc for details.
+ */
+export interface RetryGpt2RunInput {
+  content_request_id: string
+  original_payload: unknown
+  last_run_status: string | null
+}
+
+/**
+ * Input for ingesting a brand-new GPT 1 output (deliberate regeneration).
+ *
+ * GPT 1 regeneration requires the existing brief to be reset first via the
+ * editorial workflow. The `brief_was_reset` flag is a mandatory safety contract:
+ * the action will hard-block if it is false, and will double-check DB state even
+ * when it is true, ensuring the two-step protocol is always followed.
+ *
+ * Phase 6 admin flow:
+ *   1. Call `prepareGpt1Regeneration(client, content_request_id)`.
+ *   2. If `context.requires_brief_reset: true`, show the two-step confirmation
+ *      and have the admin reset the brief via the editorial workflow.
+ *   3. Trigger a new GPT 1 API call to obtain `new_payload`.
+ *   4. Call `regenerateGpt1(client, { ..., brief_was_reset: true }, actorId)`.
+ */
+export interface RegenerateGpt1Input {
+  content_request_id: string
+  /**
+   * The raw JSON output from the new GPT 1 call.
+   * Must contain a fresh `run_id` (use `suggested_run_id` from the prepare step).
+   */
+  new_payload: unknown
+  /**
+   * MUST be `true`. Set this only after the editorial brief-reset action has
+   * completed for this content_request. The action will reject with
+   * `action_blocked: true` if this is false, protecting the editorial contract.
+   */
+  brief_was_reset: boolean
+}
+
+/**
+ * Input for ingesting a brand-new GPT 2 output (deliberate regeneration).
+ *
+ * GPT 2 regeneration does not require any editorial reset — the ingestion layer
+ * creates a new draft alongside existing ones when `force_new_version: true` is
+ * set in the payload. The regeneration guard is still run to block published drafts.
+ *
+ * Phase 6 admin flow:
+ *   1. Call `prepareGpt2Regeneration(client, content_request_id, handoff_id)`.
+ *   2. Show `guard.reason` and any `guard.advisory` in the confirmation modal.
+ *   3. Trigger a new GPT 2 API call; ensure `force_new_version: true` is in the payload.
+ *   4. Call `regenerateGpt2(client, { ..., new_payload }, actorId)`.
+ */
+export interface RegenerateGpt2Input {
+  content_request_id: string
+  handoff_id: string
+  /**
+   * The raw JSON output from the new GPT 2 call.
+   * MUST include `"force_new_version": true` — the action will surface the
+   * orchestrator's rejection clearly if this field is missing or false.
+   */
+  new_payload: unknown
+}
+
+// ─── Run-action result types ──────────────────────────────────────────────────
+//
+// RunActionResult<T> is the top-level return type for every callable action.
+// It distinguishes two failure modes that need different UI handling:
+//
+//   action_blocked: true   → a pre-flight guard blocked the action before any DB call.
+//                            Show `guard.reason` as a tooltip or modal message.
+//                            No DB state was changed.
+//
+//   action_blocked: false  → the pre-flight guard passed and the orchestrator was called.
+//                            `result` is an IngestionResult — check `result.success`
+//                            to distinguish orchestration success from failure.
+//
+// These are kept as a discriminated union so admin screens can exhaustively match:
+//
+//   if (result.action_blocked) { /* show guard.reason */ }
+//   else if (!result.result.success) { /* show ingestion error */ }
+//   else { /* use result.result.data */ }
+
+/**
+ * The pre-flight guard passed and the ingestion orchestrator was called.
+ * Inspect `result` (an IngestionResult) for success/failure details.
+ */
+export interface RunActionPassed<T> {
+  action_blocked: false
+  /**
+   * The raw IngestionResult from the orchestrator.
+   * - `result.success: false`                       → validation or DB error.
+   * - `result.success: true, outcome: 'new_ingestion'`   → first ingestion; rows written.
+   * - `result.success: true, outcome: 'duplicate_retry'`  → idempotent no-op; rows already existed.
+   * - `result.success: true, outcome: 'regeneration'`     → GPT 2 new draft created.
+   */
+  result: import('../errors.js').IngestionResult<T>
+}
+
+/**
+ * A pre-flight guard blocked the action before any DB call was made.
+ * No rows were written. Display `guard.reason` to the admin.
+ */
+export interface RunActionBlocked {
+  action_blocked: true
+  guard: ActionGuardResult
+}
+
+/**
+ * Discriminated union returned by all callable run-action functions.
+ * `T` is the success data shape from the orchestrator (Gpt1IngestResult or Gpt2IngestResult).
+ */
+export type RunActionResult<T> = RunActionPassed<T> | RunActionBlocked
