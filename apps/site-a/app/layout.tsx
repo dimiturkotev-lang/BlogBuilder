@@ -1,51 +1,58 @@
 /**
  * app/layout.tsx — Root layout for Site A
  *
- * This is a React Server Component (default in App Router).
- * It runs server-side at build time (static) or request time (dynamic).
+ * Responsibilities:
+ *   - Imports global CSS (shelly-* class styles + site chrome)
+ *   - Exports site-level metadata (title template, OG defaults)
+ *   - Injects CSS custom properties from siteConfig.theme so
+ *     env-var-driven theming works without a build step
+ *   - Wraps all pages in consistent header / main / footer chrome
  *
- * The root layout:
- *   - Sets HTML lang, charset, viewport
- *   - Provides base metadata (site name, Open Graph defaults)
- *   - Injects CSS custom properties for the site's brand tokens
- *   - Wraps all pages in a consistent <main> container
+ * Theme injection:
+ *   siteConfig.theme values are injected as an inline <style> block that
+ *   sets --shelly-* CSS custom properties on :root. This overrides the
+ *   defaults in globals.css. Each site deployment can set different colours
+ *   and fonts via NEXT_PUBLIC_THEME_* env vars — no code changes needed.
  *
- * Extending for branding:
- *   Add a CSS file to this directory (e.g. globals.css) and import it here.
- *   Do not import CSS from shared packages — each site owns its own styles.
- *   The @shelly/rendering package exports unstyled structural components only.
+ * Site B reuse:
+ *   Copy this file to apps/site-b/app/layout.tsx — it will automatically
+ *   read site-b's siteConfig (different name, domain, theme, locale).
  */
 import type { Metadata, Viewport } from 'next'
-import { siteConfig } from '@/lib/site-config'
+import { siteConfig }              from '@/lib/site-config'
+import { buildSiteMetadata }       from '@/lib/seo'
+import './globals.css'
 
-// ── Metadata ──────────────────────────────────────────────────────────────╮
-// Next.js merges leaf-level `metadata` exports with this root definition.   │
-// Page-level generateMetadata() overrides per-field (not replaces entirely).│
-
-export const metadata: Metadata = {
-  title: {
-    default:  siteConfig.name,
-    template: `%s | ${siteConfig.name}`
-  },
-  description: `Content published by ${siteConfig.name}.`,
-  metadataBase: new URL(`https://${siteConfig.domain}`),
-  openGraph: {
-    siteName: siteConfig.name,
-    locale:   'en_US',
-    type:     'website'
-  },
-  robots: {
-    index:  true,
-    follow: true
-  }
-}
+// ── Metadata (merged with page-level generateMetadata by Next.js) ──────────
+export const metadata: Metadata = buildSiteMetadata()
 
 export const viewport: Viewport = {
   width:        'device-width',
   initialScale: 1
 }
 
-// ── Root layout ───────────────────────────────────────────────────────────╮
+// ── CSS custom property injection ──────────────────────────────────────────
+// Produces a minimal inline <style> with :root overrides.
+// Values come from env vars via siteConfig.theme — safe to inline.
+function themeStyles(): string {
+  const t = siteConfig.theme
+  return [
+    ':root {',
+    `  --shelly-color-primary:    ${t.colorPrimary};`,
+    `  --shelly-color-accent:     ${t.colorAccent};`,
+    `  --shelly-color-background: ${t.colorBackground};`,
+    `  --shelly-color-text:       ${t.colorText};`,
+    `  --shelly-color-surface:    ${t.colorSurface};`,
+    `  --shelly-color-border:     ${t.colorBorder};`,
+    `  --shelly-font-body:        ${t.fontBody};`,
+    `  --shelly-font-heading:     ${t.fontHeading};`,
+    `  --shelly-font-mono:        ${t.fontMono};`,
+    `  --shelly-content-max-width: ${t.contentMaxWidth};`,
+    '}'
+  ].join('\n')
+}
+
+// ── Root layout ────────────────────────────────────────────────────────────
 
 interface RootLayoutProps {
   children: React.ReactNode
@@ -53,9 +60,13 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="en">
+    <html lang={siteConfig.seo.locale}>
+      <head>
+        {/* Inject theme tokens as CSS custom properties */}
+        <style dangerouslySetInnerHTML={{ __html: themeStyles() }} />
+      </head>
       <body>
-        {/* Site header — extend with nav, logo etc. */}
+        {/* Site header */}
         <header className="site-header">
           <div className="container">
             <a href="/" className="site-logo">
@@ -64,19 +75,17 @@ export default function RootLayout({ children }: RootLayoutProps) {
           </div>
         </header>
 
-        {/* Main content — pages render here */}
+        {/* Page content */}
         <main className="site-main">
           <div className="container">
             {children}
           </div>
         </main>
 
-        {/* Site footer — extend with links, copyright etc. */}
+        {/* Site footer */}
         <footer className="site-footer">
           <div className="container">
-            <p>
-              &copy; {new Date().getFullYear()} {siteConfig.name}
-            </p>
+            <p>&copy; {new Date().getFullYear()} {siteConfig.name}</p>
           </div>
         </footer>
       </body>
