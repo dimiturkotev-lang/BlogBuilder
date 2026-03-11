@@ -7,41 +7,52 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types":   "./dist/index.d.ts",
+      "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./types": {
-      "types":   "./dist/types/index.d.ts",
+      "types": "./dist/types/index.d.ts",
       "default": "./dist/types/index.js"
     },
     "./validators": {
-      "types":   "./dist/validators/index.d.ts",
+      "types": "./dist/validators/index.d.ts",
       "default": "./dist/validators/index.js"
     },
     "./mappers": {
-      "types":   "./dist/mappers/index.d.ts",
+      "types": "./dist/mappers/index.d.ts",
       "default": "./dist/mappers/index.js"
     },
     "./errors": {
-      "types":   "./dist/errors.d.ts",
+      "types": "./dist/errors.d.ts",
       "default": "./dist/errors.js"
     },
     "./persistence": {
-      "types":   "./dist/persistence/index.d.ts",
+      "types": "./dist/persistence/index.d.ts",
       "default": "./dist/persistence/index.js"
     },
     "./workflow": {
-      "types":   "./dist/workflow/index.d.ts",
+      "types": "./dist/workflow/index.d.ts",
       "default": "./dist/workflow/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts/index.d.ts",
+      "default": "./dist/contracts/index.js"
+    },
+    "./parsers": {
+      "types": "./dist/parsers/index.d.ts",
+      "default": "./dist/parsers/index.js"
     }
   },
   "scripts": {
-    "build":     "tsc -p tsconfig.json",
-    "dev":       "tsc -p tsconfig.json --watch",
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
-    "typescript":  "^5.4.5"
+    "typescript": "^5.4.5"
   }
 }

@@ -57,7 +57,17 @@ export type {
   Gpt2MappedRows,
 } from './mappers/index.js'
 
-// Persistence and Workflow are available via subpath imports:
+// Parsers (Zod-based validation + normalization — use these instead of raw validators)
+export { parseGpt1Payload, parseGpt2Payload } from './parsers/index.js'
+export type {
+  NormalizedGpt1Payload,
+  ParseGpt1Result,
+  NormalizedGpt2Payload,
+  ParseGpt2Result,
+} from './parsers/index.js'
+
+// Persistence, Workflow, and Contracts are available via subpath imports:
 //   import { ... } from '@shelly/ingestion/persistence'
 //   import { ... } from '@shelly/ingestion/workflow'
+//   import { Gpt1PayloadSchema, Gpt2PayloadSchema } from '@shelly/ingestion/contracts'
 // They are not re-exported from the root barrel to keep it import-graph-clean.
