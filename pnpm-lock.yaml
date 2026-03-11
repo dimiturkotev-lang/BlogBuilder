@@ -82,6 +82,9 @@ importers:
 
   packages/ingestion:
     dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.99.0
+        version: 2.99.0
       zod:
         specifier: ^3.25.76
         version: 3.25.76

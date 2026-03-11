@@ -49,6 +49,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.99.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {

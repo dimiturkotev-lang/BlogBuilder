@@ -52,10 +52,13 @@ export type {
   SourceInsert,
   ClaimInsert,
   WriterHandoffInsert,
+  Gpt1WritePlan,
   ArticleDraftInsert,
   ArticleVersionInsert,
   Gpt2MappedRows,
 } from './mappers/index.js'
+
+export { buildGpt1WritePlan } from './mappers/index.js'
 
 // Parsers (Zod-based validation + normalization — use these instead of raw validators)
 export { parseGpt1Payload, parseGpt2Payload } from './parsers/index.js'

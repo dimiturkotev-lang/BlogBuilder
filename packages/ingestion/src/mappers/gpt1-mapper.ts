@@ -215,3 +215,79 @@ export function mapGpt1Handoff(
     },
   }
 }
+
+// ─── Grouped write plan ───────────────────────────────────────────────────────
+
+/**
+ * All DB insert payloads produced by a single GPT 1 ingestion run,
+ * grouped so the persistence layer can execute them in FK-safe order
+ * without coordinating multiple mapper calls itself.
+ *
+ * Insertion order:
+ *   1. `brief`               → INSERT → capture returned UUID as briefId
+ *   2. `sources`             → INSERT each → capture URL→UUID map as urlToSourceId
+ *   3. `buildClaims(...)`    → call with urlToSourceId → INSERT each
+ *   4. `handoff`             → INSERT (requires briefId from step 1)
+ *
+ * The handoff factory is deferred for the same reason as claims: it needs
+ * `briefId` which is only known after the brief is inserted.
+ */
+export interface Gpt1WritePlan {
+  /** article_briefs insert — insert first, capture returned UUID. */
+  brief: ArticleBriefInsert
+
+  /** sources inserts — insert after brief, capture URL → row UUID map. */
+  sources: SourceInsert[]
+
+  /**
+   * Claims factory — call after sources are inserted.
+   *
+   * @param urlToSourceId  Map of source URL → inserted sources.id UUID.
+   *   Claims whose source_url is not in the map receive `primary_source_id: null`.
+   */
+  buildClaims: (urlToSourceId: Map<string, string>) => ClaimInsert[]
+
+  /**
+   * Writer handoff factory — call after brief is inserted.
+   *
+   * @param briefId  Inserted article_briefs.id UUID.
+   */
+  buildHandoff: (briefId: string) => WriterHandoffInsert
+}
+
+/**
+ * Build all GPT 1 DB insert payloads from a normalized payload in one call.
+ *
+ * The returned `Gpt1WritePlan` is persistence-agnostic — it carries no
+ * Supabase client dependency. The `src/persistence` module consumes it.
+ */
+export function buildGpt1WritePlan(payload: Gpt1Payload): Gpt1WritePlan {
+  const brief = mapGpt1Brief(payload)
+
+  const sources = payload.sources.map((s) =>
+    // article_brief_id is a placeholder here — persistence overwrites it with
+    // the real UUID after INSERT. We set '' to satisfy TypeScript; persistence
+    // must replace it before writing. See persistence/index.ts for the pattern.
+    mapGpt1Source(s, ''),
+  )
+
+  // Keep a local URL→source-index map so buildClaims can resolve sourceId
+  // without re-scanning the array on every call.
+  const sourceIndexByUrl = new Map(payload.sources.map((s, i) => [s.url, i] as [string, number]))
+
+  const buildClaims = (urlToSourceId: Map<string, string>): ClaimInsert[] =>
+    payload.claims.map((c, i) => {
+      const sourceId = urlToSourceId.get(c.source_url) ?? null
+      return mapGpt1Claim(c, '', sourceId, i + 1)
+      // article_brief_id placeholder same as sources above.
+    })
+
+  const buildHandoff = (briefId: string): WriterHandoffInsert =>
+    mapGpt1Handoff(payload.handoff, payload, briefId)
+
+  // suppress unused variable lint — sourceIndexByUrl is intentionally kept for
+  // future hot-path optimisation in persistence (batch URL→id resolution).
+  void sourceIndexByUrl
+
+  return { brief, sources, buildClaims, buildHandoff }
+}
