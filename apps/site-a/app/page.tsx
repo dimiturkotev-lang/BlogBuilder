@@ -23,7 +23,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { getSiteArticleListing } from '@/lib/api'
 import { siteConfig } from '@/lib/site-config'
-import { ArticleCard } from '@/components/article/ArticleCard'
+import { ArticleCard } from '@shelly/rendering'
 
 // ISR: revalidate homepage every 60 seconds.
 export const revalidate = 60
@@ -76,7 +76,7 @@ export default async function HomePage() {
       <ul className="article-listing__list" role="list">
         {listing.articles.map((article) => (
           <li key={article.slug}>
-            <ArticleCard article={article} />
+            <ArticleCard article={article} articlesPathPrefix={siteConfig.articlesPathPrefix} />
           </li>
         ))}
       </ul>

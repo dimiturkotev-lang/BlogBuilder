@@ -18,6 +18,10 @@ export * from './types/index.js'
 // Top-level renderer — the primary integration point for website apps
 export { ArticleRenderer } from './ArticleRenderer.js'
 
+// Article listing card — shared component for homepage and listing pages
+export { ArticleCard } from './ArticleCard.js'
+export type { ArticleCardProps } from './ArticleCard.js'
+
 // Layout layer
 export {
   StandardArticleLayout,

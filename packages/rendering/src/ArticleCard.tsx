@@ -1,38 +1,39 @@
 /**
- * components/article/ArticleCard.tsx
+ * ArticleCard — shared article listing card component.
  *
- * Reusable article summary card used on the homepage and article listing page.
- * Accepts a single ArticleListingCard from the published-content read model.
+ * Renders a single ArticleListingCard from the Shelly published-content
+ * read model. Used on homepage and article listing pages across all site apps.
  *
- * Styling targets the .article-card* class names defined in app/globals.css.
- * No client-side JavaScript is required — this is a pure Server Component.
+ * Ownership:
+ *   This component lives in @shelly/rendering because it is pure rendering
+ *   logic tied directly to the ArticleListingCard contract type. It contains
+ *   no site-specific branding, config, or defaults.
  *
- * Props:
- *   article          — listing card from getSiteArticleListing / getRecentArticles
- *   articlesPathPrefix — path prefix for article URLs (default from siteConfig).
- *                        Pass explicitly when rendering cards outside site-a
- *                        or when the prefix differs per site.
+ * Styling:
+ *   Target `.article-card`, `.article-card__title`, `.article-card__excerpt`,
+ *   `.article-card__meta`, `.article-card__date`, `.article-card__read-more`
+ *   in each site's globals.css. The component emits no inline styles.
  *
- * Locale:
- *   Date is formatted using the article's target_locale so future multi-locale
- *   sites display dates in the reader's language without extra plumbing.
+ * articlesPathPrefix:
+ *   Pass siteConfig.articlesPathPrefix from each consuming app. The component
+ *   does not read env vars or site config directly — the caller is responsible
+ *   for providing the correct path prefix for its deployment.
  *
- * Scaling:
- *   Extract variant props (compact, featured) when design requires it.
- *   Add cover image rendering here once the listing card includes asset_url.
+ * Extending:
+ *   Add variant, featured, or compact props here when design requires it.
+ *   Add cover image rendering once ArticleListingCard includes an asset_url.
  */
 import Link from 'next/link'
-import type { ArticleListingCard } from '@shelly/rendering'
-import { siteConfig } from '@/lib/site-config'
+import type { ArticleListingCard } from './types/index.js'
 
-interface ArticleCardProps {
+export interface ArticleCardProps {
   article: ArticleListingCard
   /**
    * URL path prefix for article detail pages.
-   * Defaults to siteConfig.articlesPathPrefix ('/articles').
-   * Override per site or when a different articles root is needed.
+   * Typically siteConfig.articlesPathPrefix — e.g. '/articles' or '/blog'.
+   * Must be provided by the consuming app; no default is assumed.
    */
-  articlesPathPrefix?: string
+  articlesPathPrefix: string
 }
 
 /**
@@ -56,10 +57,7 @@ function formatDate(isoString: string, locale: string): string {
   }
 }
 
-export function ArticleCard({
-  article,
-  articlesPathPrefix = siteConfig.articlesPathPrefix,
-}: ArticleCardProps) {
+export function ArticleCard({ article, articlesPathPrefix }: ArticleCardProps) {
   const href        = `${articlesPathPrefix}/${article.slug}`
   const displayDate = article.published_at
     ? formatDate(article.published_at, article.target_locale ?? 'en')
