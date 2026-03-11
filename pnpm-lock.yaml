@@ -46,6 +46,40 @@ importers:
         specifier: ^5.4.5
         version: 5.9.3
 
+  apps/site-b:
+    dependencies:
+      '@shelly/rendering':
+        specifier: workspace:*
+        version: link:../../packages/rendering
+      '@supabase/supabase-js':
+        specifier: ^2.43.4
+        version: 2.99.0
+      next:
+        specifier: ^15.2.4
+        version: 15.5.12(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      react:
+        specifier: ^19.0.0
+        version: 19.2.4
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.2.4(react@19.2.4)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
+    devDependencies:
+      '@types/node':
+        specifier: ^20.14.0
+        version: 20.19.37
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.2.3(@types/react@19.2.14)
+      typescript:
+        specifier: ^5.4.5
+        version: 5.9.3
+
   packages/rendering:
     dependencies:
       react:

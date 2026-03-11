@@ -5,7 +5,9 @@
   "description": "Shelly Content Pipeline — monorepo root",
   "scripts": {
     "dev:site-a":   "pnpm --filter @shelly/site-a dev",
+    "dev:site-b":   "pnpm --filter @shelly/site-b dev",
     "build:site-a": "pnpm --filter @shelly/site-a build",
+    "build:site-b": "pnpm --filter @shelly/site-b build",
     "build:all":    "pnpm --filter './packages/**' build && pnpm --filter './apps/**' build",
     "lint":         "pnpm -r lint",
     "typecheck":    "pnpm -r typecheck"

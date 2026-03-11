@@ -1,0 +1,641 @@
+/*
+ * app/globals.css — Site B base styles
+ *
+ * Structural purpose:
+ *   This file provides the structural layout and default styling for Site B.
+ *   It targets two sets of class names:
+ *
+ *   1. Site-level chrome (site-header, site-footer, container, site-logo)
+ *      — defined by app/layout.tsx
+ *
+ *   2. Shared renderer classes (shelly-article, shelly-heading, shelly-paragraph etc.)
+ *      — defined by @shelly/rendering components; Site B owns their visual style
+ *
+ * Theme tokens:
+ *   CSS custom properties (--shelly-*) are injected by app/layout.tsx via
+ *   an inline <style> tag populated from siteConfig.theme values.
+ *   Defaults below are only used if the layout does not inject them.
+ *   Site B ships with a forest-green palette; NEXT_PUBLIC_THEME_* env vars
+ *   override everything at deploy time.
+ *
+ * Reuse for Site C:
+ *   Copy this file to apps/site-c/app/globals.css and adjust :root defaults.
+ *   The shelly-* class structure stays identical; only the visual values change.
+ *
+ * Structure:
+ *   1. Token defaults
+ *   2. Base reset
+ *   3. Body / typography base
+ *   4. Site chrome (header, footer, container)
+ *   5. Article page (shelly-article)
+ *   6. Block styles (heading, paragraph, list, quote, image, callout)
+ *   7. Slot wrapper
+ *   8. Asset (standalone slot asset_ref)
+ *   9. Article listing (homepage)
+ *  10. Not-found page
+ *  11. Dev-mode indicators
+ */
+
+/* ── 1. Token defaults ─────────────────────────────────────────────────────
+   Overridden by the inline <style> injected from siteConfig.theme           */
+:root {
+  --shelly-color-primary:    #0d2818;
+  --shelly-color-accent:     #16a34a;
+  --shelly-color-background: #ffffff;
+  --shelly-color-text:       #1c2b1a;
+  --shelly-color-surface:    #f0fdf4;
+  --shelly-color-border:     #d4edda;
+  --shelly-font-body:        system-ui, -apple-system, sans-serif;
+  --shelly-font-heading:     system-ui, -apple-system, sans-serif;
+  --shelly-font-mono:        ui-monospace, "Cascadia Code", monospace;
+  --shelly-content-max-width: 760px;
+  --shelly-space-xs:  0.25rem;
+  --shelly-space-sm:  0.5rem;
+  --shelly-space-md:  1rem;
+  --shelly-space-lg:  1.5rem;
+  --shelly-space-xl:  2rem;
+  --shelly-space-2xl: 3rem;
+}
+
+/* ── 2. Base reset ─────────────────────────────────────────────────────────*/
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  font-size: 16px;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: var(--shelly-color-background);
+  color:            var(--shelly-color-text);
+  font-family:      var(--shelly-font-body);
+  font-size:        1.0625rem;   /* 17px */
+  line-height:      1.7;
+  min-height:       100dvh;
+  display:          flex;
+  flex-direction:   column;
+}
+
+img, video {
+  max-width: 100%;
+  height:    auto;
+  display:   block;
+}
+
+a {
+  color:           var(--shelly-color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  text-decoration: none;
+}
+
+p, ul, ol, figure, blockquote, pre {
+  margin-block: 0 var(--shelly-space-lg);
+}
+
+/* ── 3. Site chrome ────────────────────────────────────────────────────────*/
+.container {
+  max-width: calc(var(--shelly-content-max-width) + 2 * var(--shelly-space-xl));
+  margin-inline: auto;
+  padding-inline: var(--shelly-space-xl);
+}
+
+.site-header {
+  border-bottom: 1px solid var(--shelly-color-border);
+  padding-block: var(--shelly-space-md);
+  background-color: var(--shelly-color-background);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.site-header .container {
+  display:     flex;
+  align-items: center;
+  gap:         var(--shelly-space-xl);
+}
+
+.site-nav {
+  display:     flex;
+  align-items: center;
+  gap:         var(--shelly-space-lg);
+  margin-left: auto;
+}
+
+.site-nav__link {
+  font-size:       0.9375rem;
+  font-weight:     500;
+  color:           var(--shelly-color-primary);
+  text-decoration: none;
+}
+
+.site-nav__link:hover {
+  color: var(--shelly-color-accent);
+}
+
+.site-logo {
+  font-family:     var(--shelly-font-heading);
+  font-size:       1.25rem;
+  font-weight:     700;
+  color:           var(--shelly-color-primary);
+  text-decoration: none;
+  letter-spacing:  -0.02em;
+}
+
+.site-logo:hover {
+  color: var(--shelly-color-accent);
+}
+
+.site-main {
+  flex: 1;
+  padding-block: var(--shelly-space-2xl);
+}
+
+.site-footer {
+  border-top:    1px solid var(--shelly-color-border);
+  padding-block: var(--shelly-space-lg);
+  color:         color-mix(in srgb, var(--shelly-color-text) 55%, transparent);
+  font-size:     0.875rem;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+/* ── 4. Article page (shelly-article) ─────────────────────────────────────*/
+.site-b-article {
+  max-width: var(--shelly-content-max-width);
+}
+
+.shelly-article__header {
+  margin-bottom: var(--shelly-space-2xl);
+  padding-bottom: var(--shelly-space-xl);
+  border-bottom: 1px solid var(--shelly-color-border);
+}
+
+.shelly-article__title {
+  font-family:   var(--shelly-font-heading);
+  font-size:     clamp(1.75rem, 4vw, 2.5rem);
+  font-weight:   800;
+  line-height:   1.2;
+  color:         var(--shelly-color-primary);
+  letter-spacing: -0.025em;
+  margin-block:  0 var(--shelly-space-md);
+}
+
+.shelly-article__excerpt {
+  font-size:   1.125rem;
+  line-height: 1.5;
+  color:       color-mix(in srgb, var(--shelly-color-text) 70%, transparent);
+  margin:      0 0 var(--shelly-space-md);
+}
+
+.shelly-article__meta {
+  font-size: 0.875rem;
+  color:     color-mix(in srgb, var(--shelly-color-text) 55%, transparent);
+}
+
+.shelly-article__date {
+  display: inline-block;
+}
+
+.shelly-article__body {
+  /* body inherits line-height from <body> — slots are direct children */
+}
+
+.shelly-article__footer {
+  margin-top:    var(--shelly-space-2xl);
+  padding-top:   var(--shelly-space-lg);
+  border-top:    1px solid var(--shelly-color-border);
+  font-size:     0.75rem;
+  color:         color-mix(in srgb, var(--shelly-color-text) 40%, transparent);
+}
+
+.shelly-article__canonical {
+  color:     inherit;
+  word-break: break-all;
+}
+
+/* ── 5. Slot wrappers ─────────────────────────────────────────────────────*/
+.shelly-slot {
+  margin-bottom: var(--shelly-space-xl);
+}
+
+.shelly-slot--media {
+  /* Media slots can span wider — sites override with grid columns if desired */
+}
+
+/* ── 6. Block styles ──────────────────────────────────────────────────────*/
+
+/* Heading */
+.shelly-heading {
+  font-family:  var(--shelly-font-heading);
+  font-weight:  700;
+  line-height:  1.25;
+  color:        var(--shelly-color-primary);
+  margin-block: var(--shelly-space-xl) var(--shelly-space-sm);
+  letter-spacing: -0.015em;
+}
+
+.shelly-heading--h2 { font-size: clamp(1.375rem, 3vw, 1.75rem); }
+.shelly-heading--h3 { font-size: clamp(1.125rem, 2.5vw, 1.375rem); }
+.shelly-heading--h4 { font-size: 1.0625rem; font-weight: 600; }
+
+/* Paragraph */
+.shelly-paragraph {
+  margin-block: 0 var(--shelly-space-lg);
+}
+
+.shelly-paragraph:last-child {
+  margin-bottom: 0;
+}
+
+/* List */
+.shelly-list {
+  padding-left: var(--shelly-space-xl);
+  margin-block: 0 var(--shelly-space-lg);
+}
+
+.shelly-list--ordered {
+  list-style-type: decimal;
+}
+
+.shelly-list--unordered {
+  list-style-type: disc;
+}
+
+.shelly-list__item {
+  margin-bottom: var(--shelly-space-xs);
+  padding-left:  var(--shelly-space-xs);
+}
+
+.shelly-list__item:last-child {
+  margin-bottom: 0;
+}
+
+/* Quote */
+.shelly-quote {
+  margin-inline: 0;
+  margin-block:  0 var(--shelly-space-xl);
+  padding:       var(--shelly-space-lg) var(--shelly-space-xl);
+  border-left:   4px solid var(--shelly-color-accent);
+  background:    var(--shelly-color-surface);
+  border-radius: 0 4px 4px 0;
+}
+
+.shelly-quote__text {
+  margin:      0 0 var(--shelly-space-sm);
+  font-size:   1.125rem;
+  font-style:  italic;
+  line-height: 1.6;
+  color:       var(--shelly-color-primary);
+}
+
+.shelly-quote__text:last-child {
+  margin-bottom: 0;
+}
+
+.shelly-quote__attribution {
+  display:   block;
+  font-size: 0.875rem;
+  color:     color-mix(in srgb, var(--shelly-color-text) 60%, transparent);
+}
+
+.shelly-quote__source {
+  color: inherit;
+}
+
+/* Image */
+.shelly-image {
+  margin-block: 0 var(--shelly-space-xl);
+}
+
+.shelly-image--full .shelly-image__img {
+  width: 100%;
+}
+
+.shelly-image--half {
+  max-width: 50%;
+}
+
+.shelly-image--inline {
+  display: inline-block;
+}
+
+.shelly-image__img {
+  border-radius: 4px;
+}
+
+.shelly-image__caption {
+  margin-top: var(--shelly-space-sm);
+  font-size:  0.875rem;
+  color:      color-mix(in srgb, var(--shelly-color-text) 60%, transparent);
+  font-style: italic;
+  text-align: center;
+}
+
+.shelly-image__link {
+  display:         block;
+  text-decoration: none;
+}
+
+.shelly-image--missing {
+  width:        100%;
+  height:       200px;
+  background:   var(--shelly-color-surface);
+  border:       2px dashed var(--shelly-color-border);
+  border-radius: 4px;
+}
+
+/* Callout */
+.shelly-callout {
+  margin-block:  0 var(--shelly-space-xl);
+  padding:       var(--shelly-space-md) var(--shelly-space-lg);
+  border-left:   4px solid;
+  border-radius: 0 4px 4px 0;
+}
+
+.shelly-callout--info,
+.shelly-callout--note {
+  border-color: #3b82f6;
+  background:   #eff6ff;
+  color:        #1e3a5f;
+}
+
+.shelly-callout--tip {
+  border-color: #22c55e;
+  background:   #f0fdf4;
+  color:        #14532d;
+}
+
+.shelly-callout--warning {
+  border-color: #f59e0b;
+  background:   #fffbeb;
+  color:        #78350f;
+}
+
+.shelly-callout--key_fact {
+  border-color: var(--shelly-color-accent);
+  background:   #f0fdf4;
+  color:        var(--shelly-color-primary);
+}
+
+.shelly-callout__heading {
+  display:       block;
+  margin-bottom: var(--shelly-space-xs);
+  font-size:     0.9375rem;
+  font-weight:   700;
+}
+
+.shelly-callout__body p:last-child {
+  margin-bottom: 0;
+}
+
+/* Standalone asset (asset_ref slot) */
+.shelly-asset {
+  margin-block: 0 var(--shelly-space-xl);
+}
+
+.shelly-asset__img {
+  width:         100%;
+  border-radius: 4px;
+}
+
+.shelly-asset__caption {
+  margin-top: var(--shelly-space-sm);
+  font-size:  0.875rem;
+  font-style: italic;
+  color:      color-mix(in srgb, var(--shelly-color-text) 60%, transparent);
+  text-align: center;
+  display: block;
+}
+
+.shelly-asset__attribution {
+  display:    block;
+  margin-top: var(--shelly-space-xs);
+  font-size:  0.75rem;
+  color:      color-mix(in srgb, var(--shelly-color-text) 45%, transparent);
+  text-align: right;
+}
+
+.shelly-asset--missing {
+  width:        100%;
+  height:       200px;
+  background:   var(--shelly-color-surface);
+  border:       2px dashed var(--shelly-color-border);
+  border-radius: 4px;
+  display: block;
+}
+
+/* Text override */
+.shelly-text-override {
+  margin-block: 0 var(--shelly-space-lg);
+}
+
+/* ── 7. Article listing (homepage + listing page) ─────────────────────────*/
+.article-listing__title {
+  font-family:   var(--shelly-font-heading);
+  font-size:     1.5rem;
+  font-weight:   700;
+  color:         var(--shelly-color-primary);
+  margin-block:  0 var(--shelly-space-xl);
+}
+
+.article-listing__list {
+  list-style: none;
+  margin:     0;
+  padding:    0;
+  display:    flex;
+  flex-direction: column;
+  gap: var(--shelly-space-xl);
+}
+
+.article-card {
+  border-bottom: 1px solid var(--shelly-color-border);
+  padding-bottom: var(--shelly-space-xl);
+}
+
+.article-card:last-child {
+  border-bottom: none;
+}
+
+.article-card__title {
+  font-family:  var(--shelly-font-heading);
+  font-size:    1.25rem;
+  font-weight:  700;
+  margin-block: 0 var(--shelly-space-sm);
+  line-height:  1.3;
+}
+
+.article-card__title a {
+  color:           var(--shelly-color-primary);
+  text-decoration: none;
+}
+
+.article-card__title a:hover {
+  color:           var(--shelly-color-accent);
+}
+
+.article-card__excerpt {
+  margin-block: 0 var(--shelly-space-sm);
+  color: color-mix(in srgb, var(--shelly-color-text) 75%, transparent);
+  font-size: 0.9375rem;
+}
+
+.article-card__meta {
+  display:     flex;
+  align-items: center;
+  gap:         var(--shelly-space-lg);
+  font-size:   0.875rem;
+}
+
+.article-card__date {
+  color: color-mix(in srgb, var(--shelly-color-text) 55%, transparent);
+}
+
+.article-card__read-more {
+  color:           var(--shelly-color-accent);
+  text-decoration: none;
+  font-weight:     500;
+}
+
+.article-card__read-more:hover {
+  text-decoration: underline;
+}
+
+.article-listing__total {
+  margin-top: var(--shelly-space-xl);
+  font-size:  0.875rem;
+  color:      color-mix(in srgb, var(--shelly-color-text) 50%, transparent);
+}
+
+.article-listing--empty {
+  padding-block: var(--shelly-space-2xl);
+}
+
+.article-listing--empty h1 {
+  font-size: 1.5rem;
+  color:     var(--shelly-color-primary);
+}
+
+/* Error state */
+.article-listing--error {
+  padding-block: var(--shelly-space-2xl);
+}
+
+/* Shared message text for empty and error states */
+.article-listing__message {
+  color: color-mix(in srgb, var(--shelly-color-text) 65%, transparent);
+  margin-block: 0 var(--shelly-space-md);
+}
+
+/* Header row — title + article count on listing page */
+.article-listing__header {
+  display:        flex;
+  align-items:    baseline;
+  gap:            var(--shelly-space-md);
+  flex-wrap:      wrap;
+  margin-bottom:  var(--shelly-space-xl);
+}
+
+.article-listing__header .article-listing__title {
+  margin-bottom: 0;
+}
+
+.article-listing__count {
+  font-size: 0.875rem;
+  color:     color-mix(in srgb, var(--shelly-color-text) 50%, transparent);
+  white-space: nowrap;
+}
+
+/* Homepage "View all articles" nav */
+.article-listing__more {
+  margin-top: var(--shelly-space-xl);
+}
+
+.article-listing__view-all {
+  display:         inline-block;
+  font-size:       0.9375rem;
+  font-weight:     500;
+  color:           var(--shelly-color-accent);
+  text-decoration: none;
+}
+
+.article-listing__view-all:hover {
+  text-decoration: underline;
+}
+
+/* Back link — used on error/empty states on inner pages */
+.article-listing__back-link {
+  display:         inline-block;
+  margin-top:      var(--shelly-space-sm);
+  font-size:       0.9375rem;
+  color:           var(--shelly-color-accent);
+  text-decoration: none;
+}
+
+.article-listing__back-link:hover {
+  text-decoration: underline;
+}
+
+/* Pagination */
+.article-listing__pagination {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  gap:             var(--shelly-space-lg);
+  margin-top:      var(--shelly-space-2xl);
+  padding-top:     var(--shelly-space-lg);
+  border-top:      1px solid var(--shelly-color-border);
+  font-size:       0.9375rem;
+}
+
+.article-listing__page-link {
+  color:           var(--shelly-color-accent);
+  text-decoration: none;
+  font-weight:     500;
+}
+
+.article-listing__page-link:hover {
+  text-decoration: underline;
+}
+
+.article-listing__page-link--disabled {
+  color:  color-mix(in srgb, var(--shelly-color-text) 35%, transparent);
+  cursor: default;
+}
+
+.article-listing__page-indicator {
+  font-size: 0.875rem;
+  color:     color-mix(in srgb, var(--shelly-color-text) 50%, transparent);
+}
+
+/* ── 8. Not found ─────────────────────────────────────────────────────────*/
+.not-found {
+  padding-block: var(--shelly-space-2xl);
+  text-align: center;
+}
+
+.not-found h1 {
+  font-size:   2rem;
+  color:       var(--shelly-color-primary);
+  margin-bottom: var(--shelly-space-md);
+}
+
+.not-found p {
+  color: color-mix(in srgb, var(--shelly-color-text) 65%, transparent);
+}
+
+/* ── 9. Dev-mode indicators (only shown NODE_ENV=development) ─────────────*/
+.shelly-layout-warning,
+.shelly-block-unknown,
+.shelly-assignment-unknown {
+  font-family: var(--shelly-font-mono);
+}
