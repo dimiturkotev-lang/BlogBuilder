@@ -1,0 +1,59 @@
+-- Migration: phase5_ingestion_edge_functions_tracking
+-- Version: 20260311000000
+--
+-- This migration records that the Phase 5 ingestion layer has been
+-- deployed as Supabase Edge Functions. No schema changes are required —
+-- the existing Phase 1–4 tables handle all GPT 1 and GPT 2 output fields.
+--
+-- Edge Functions deployed:
+--   supabase/functions/ingest_gpt1_output/index.ts
+--   supabase/functions/ingest_gpt2_output/index.ts
+--
+-- Shared modules:
+--   supabase/functions/_shared/types.ts      — GPT payload contract types
+--   supabase/functions/_shared/errors.ts     — Structured error/result types
+--   supabase/functions/_shared/validate_gpt1.ts — GPT 1 validation (Section 5a)
+--   supabase/functions/_shared/validate_gpt2.ts — GPT 2 validation (Section 5b)
+--
+-- GPT 1 field mapping (payload → tables):
+--   brief.topic              → article_briefs.brief_summary
+--   brief.target_audience    → article_briefs.audience
+--   brief.content_goal       → article_briefs.angle
+--   brief.search_intent      → article_briefs.search_intent
+--   brief.primary_keyword    → article_briefs.seo_direction (text block)
+--   brief.secondary_keywords → article_briefs.seo_direction (text block)
+--   brief.tone               → article_briefs.seo_direction (text block)
+--   brief.key_questions      → article_briefs.key_takeaways (JSONB array)
+--   sources[*]               → sources (one row each)
+--   claims[*]                → claims (one row each, source_url resolved to sources.id)
+--   handoff                  → writer_handoffs
+--     handoff.summary          → writer_handoffs.handoff_summary
+--     handoff.must_include/    → writer_handoffs.writing_instructions
+--       must_avoid
+--     handoff.{meta fields}    → writer_handoffs.metadata_guidance (JSONB)
+--
+-- GPT 2 field mapping (payload → tables):
+--   article.title            → article_drafts.title + article_versions.title
+--   article.slug             → article_drafts.slug + article_versions.slug
+--   article.excerpt          → article_drafts.excerpt + article_versions.excerpt
+--   article.seo_title        → article_drafts.seo_title (default: title)
+--   article.seo_description  → article_drafts.seo_description (default: excerpt)
+--   article.seo_keywords     → article_drafts.seo_keywords (JSONB array)
+--   body_structured          → article_drafts.body_structured + article_versions.body_structured
+--   image_plan               → article_drafts.featured_image_plan + article_versions.featured_image_plan
+--   article.target_locale    → article_drafts.metadata->>'target_locale'
+--   generated_at             → article_drafts.metadata->>'gpt2_generated_at'
+--
+-- Initial status values set by ingestion (not from GPT output):
+--   article_briefs.brief_status    = 'draft'
+--   writer_handoffs.handoff_status = 'draft'
+--   article_drafts.draft_status    = 'raw'
+--   article_versions.version_status = 'raw'
+--   article_versions.version_number = 1
+--   sources.credibility_status     = 'unreviewed'
+--   claims.verification_status     = 'unverified'
+--
+-- No schema changes were required to implement Phase 5 ingestion.
+-- The existing columns absorb all GPT output fields within their types.
+
+-- (no SQL statements — schema is already in place)

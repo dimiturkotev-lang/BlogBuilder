@@ -1,0 +1,47 @@
+{
+  "name": "@shelly/ingestion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pure validation and mapping logic for GPT 1 and GPT 2 ingestion. No HTTP, no Supabase client — runtime-agnostic business logic used by admin panel server actions and tooling.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types":   "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./types": {
+      "types":   "./dist/types/index.d.ts",
+      "default": "./dist/types/index.js"
+    },
+    "./validators": {
+      "types":   "./dist/validators/index.d.ts",
+      "default": "./dist/validators/index.js"
+    },
+    "./mappers": {
+      "types":   "./dist/mappers/index.d.ts",
+      "default": "./dist/mappers/index.js"
+    },
+    "./errors": {
+      "types":   "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./persistence": {
+      "types":   "./dist/persistence/index.d.ts",
+      "default": "./dist/persistence/index.js"
+    },
+    "./workflow": {
+      "types":   "./dist/workflow/index.d.ts",
+      "default": "./dist/workflow/index.js"
+    }
+  },
+  "scripts": {
+    "build":     "tsc -p tsconfig.json",
+    "dev":       "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript":  "^5.4.5"
+  }
+}
