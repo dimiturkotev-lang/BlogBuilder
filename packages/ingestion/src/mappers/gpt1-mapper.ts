@@ -33,6 +33,19 @@ export interface ArticleBriefInsert {
   brief_summary: string
   key_takeaways: string[]
   seo_direction: string
+  /**
+   * SHA-256 hex digest of content-meaningful GPT 1 payload fields.
+   * Set by the orchestrator after computing `computeGpt1Fingerprint`.
+   * NULL on rows ingested before this field was introduced.
+   * Used by the idempotency check to detect duplicate retries.
+   */
+  payload_hash?: string | null
+  /**
+   * Caller-supplied external run identifier for the GPT 1 generation.
+   * Optional. When present, the orchestrator also matches on this value
+   * to detect duplicate retries even for non-deterministic AI outputs.
+   */
+  run_id?: string | null
 }
 
 export interface SourceInsert {

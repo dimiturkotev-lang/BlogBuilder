@@ -17,6 +17,8 @@
  *   ingestion_validation_failed — parse or FK/idempotency pre-check rejected
  *   ingestion_persist_failed   — DB write failed after pre-checks passed
  *   ingestion_succeeded        — all required rows written successfully
+ *   ingestion_duplicate_retry  — identical payload already ingested; no rows written
+ *   ingestion_regeneration     — new version created for an already-ingested request
  *
  * logs table columns used:
  *   entity_type  — always 'content_request' for ingestion events
@@ -37,12 +39,16 @@ export const INGESTION_STARTED = 'ingestion_started' as const
 export const INGESTION_VALIDATION_FAILED = 'ingestion_validation_failed' as const
 export const INGESTION_PERSIST_FAILED = 'ingestion_persist_failed' as const
 export const INGESTION_SUCCEEDED = 'ingestion_succeeded' as const
+export const INGESTION_DUPLICATE_RETRY = 'ingestion_duplicate_retry' as const
+export const INGESTION_REGENERATION = 'ingestion_regeneration' as const
 
 export type IngestionEventType =
   | typeof INGESTION_STARTED
   | typeof INGESTION_VALIDATION_FAILED
   | typeof INGESTION_PERSIST_FAILED
   | typeof INGESTION_SUCCEEDED
+  | typeof INGESTION_DUPLICATE_RETRY
+  | typeof INGESTION_REGENERATION
 
 // ─── UUID guard ───────────────────────────────────────────────────────────────
 
@@ -199,6 +205,85 @@ export async function logIngestionSucceeded(
     log_level: 'info',
     event_type: INGESTION_SUCCEEDED,
     message: `GPT ${opts.agent === 'gpt1' ? '1' : '2'} ingestion succeeded for content_request ${opts.contentRequestId}.`,
+    details: {
+      agent: opts.agent,
+      ...opts.createdIds,
+      warning_count: opts.warnings.length,
+      warnings: opts.warnings.length ? opts.warnings : undefined,
+    },
+    actor: opts.actor,
+  })
+}
+
+/**
+ * Log a duplicate retry detection — the same payload (or same run_id) was already
+ * ingested; no new rows were written. The existing record IDs are returned to the caller.
+ *
+ * Admin visibility:
+ *   - Visible in the logs table as `ingestion_duplicate_retry` with level 'info'.
+ *   - `details.reason` distinguishes payload_hash_match from run_id_match.
+ *   - `details.existing_id` is the brief_id or draft_id that was matched.
+ *   - Future retry queues can filter on this event_type to skip re-queuing.
+ */
+export async function logIngestionDuplicateRetry(
+  client: SupabaseClient,
+  opts: {
+    contentRequestId: string
+    agent: 'gpt1' | 'gpt2'
+    /** The brief_id (GPT 1) or draft_id (GPT 2) that matched. */
+    existingId: string
+    /** Which signal triggered the duplicate detection. */
+    reason: 'payload_hash_match' | 'run_id_match'
+    actor?: string | null
+  },
+): Promise<void> {
+  if (!isValidUuid(opts.contentRequestId)) return
+  await writeLog(client, {
+    entity_type: 'content_request',
+    entity_id: opts.contentRequestId,
+    log_level: 'info',
+    event_type: INGESTION_DUPLICATE_RETRY,
+    message:
+      `GPT ${opts.agent === 'gpt1' ? '1' : '2'} ingestion detected as duplicate retry ` +
+      `(${opts.reason}) for content_request ${opts.contentRequestId}. No rows written.`,
+    details: {
+      agent: opts.agent,
+      existing_id: opts.existingId,
+      reason: opts.reason,
+    },
+    actor: opts.actor,
+  })
+}
+
+/**
+ * Log a successful regeneration — a new draft/version was created for a content_request
+ * that already had a prior ingested draft (GPT 2 force_new_version path).
+ *
+ * Admin visibility:
+ *   - Visible in the logs table as `ingestion_regeneration` with level 'info'.
+ *   - `details` includes the new draft_id and version_id alongside the agent.
+ *   - Distinguishable from a first ingestion (ingestion_succeeded) and a duplicate
+ *     retry (ingestion_duplicate_retry) by event_type alone.
+ */
+export async function logIngestionRegeneration(
+  client: SupabaseClient,
+  opts: {
+    contentRequestId: string
+    agent: 'gpt1' | 'gpt2'
+    createdIds: Record<string, string | number>
+    warnings: IngestionWarning[]
+    actor?: string | null
+  },
+): Promise<void> {
+  if (!isValidUuid(opts.contentRequestId)) return
+  await writeLog(client, {
+    entity_type: 'content_request',
+    entity_id: opts.contentRequestId,
+    log_level: 'info',
+    event_type: INGESTION_REGENERATION,
+    message:
+      `GPT ${opts.agent === 'gpt1' ? '1' : '2'} regeneration succeeded for content_request ` +
+      `${opts.contentRequestId}. New version created.`,
     details: {
       agent: opts.agent,
       ...opts.createdIds,

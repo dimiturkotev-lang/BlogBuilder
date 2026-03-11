@@ -108,6 +108,16 @@ export const Gpt1PayloadSchema = z.object({
   agent: z.literal('gpt1'),
   content_request_id: z.string().min(1, 'content_request_id must be a non-empty string.'),
   generated_at: z.string(),
+  /**
+   * Optional caller-supplied identifier for this specific AI generation run.
+   * When provided, the ingestion layer uses it as an additional idempotency
+   * signal: if a brief already exists with the same run_id, the run is treated
+   * as a duplicate retry and the existing record is returned without re-writing.
+   *
+   * Recommended format: UUID v4 or a descriptive slug (e.g. "run_20260311_abc").
+   * If omitted, idempotency relies solely on the content fingerprint (payload_hash).
+   */
+  run_id: z.string().optional(),
   brief: Gpt1BriefSchema,
   sources: z.array(Gpt1SourceSchema),
   claims: z.array(Gpt1ClaimSchema),

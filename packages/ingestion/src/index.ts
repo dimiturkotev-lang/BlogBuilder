@@ -24,6 +24,7 @@ export {
 } from './errors.js'
 export type {
   IngestionErrorCode,
+  IngestionOutcome,
   IngestionWarning,
   IngestionSuccess,
   IngestionFailure,
@@ -73,9 +74,13 @@ export type {
 export { ingestGpt1, ingestGpt2 } from './orchestrators/index.js'
 export type { Gpt1IngestResult, Gpt2IngestResult } from './orchestrators/index.js'
 
+// Idempotency — payload fingerprinting helpers (used by orchestrators; exposed for testing)
+export { computeGpt1Fingerprint, computeGpt2Fingerprint } from './idempotency/index.js'
+
 // Persistence, Workflow, Contracts, and Orchestrators are also available as subpath imports:
 //   import { persistGpt1, persistGpt2 } from '@shelly/ingestion/persistence'
 //   import { ... } from '@shelly/ingestion/workflow'
 //   import { Gpt1PayloadSchema, Gpt2PayloadSchema } from '@shelly/ingestion/contracts'
 //   import { ingestGpt1, ingestGpt2 } from '@shelly/ingestion/orchestrators'
+//   import { computeGpt1Fingerprint } from '@shelly/ingestion/idempotency'
 // Persistence is not re-exported from the root barrel to keep the import graph clean.

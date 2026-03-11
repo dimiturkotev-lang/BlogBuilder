@@ -6,6 +6,26 @@
  * This module has zero runtime dependencies and works in any JS environment.
  */
 
+// ─── Outcome codes ────────────────────────────────────────────────────────────
+
+/**
+ * Describes what kind of ingestion run completed successfully.
+ *
+ * - `new_ingestion`   — first time this payload was ingested for the content_request.
+ * - `duplicate_retry` — identical payload was already ingested (same hash or run_id);
+ *                       no new rows were written; returned IDs point to the existing record.
+ * - `regeneration`    — a new draft/version was created for an already-ingested request
+ *                       (GPT 2 force_new_version path only).
+ *
+ * Admin panel guidance:
+ *   - Show `duplicate_retry` as a grey "Already processed" badge — no action needed.
+ *   - Show `regeneration` as a blue "New version created" badge.
+ *   - Show `new_ingestion` as a green "Ingested" badge.
+ *   - Future retry queues can filter on `outcome` from the `logs.details` column
+ *     to skip re-queuing duplicate_retry outcomes automatically.
+ */
+export type IngestionOutcome = 'new_ingestion' | 'duplicate_retry' | 'regeneration'
+
 // ─── Error codes ──────────────────────────────────────────────────────────────
 
 export type IngestionErrorCode =
@@ -55,6 +75,12 @@ export interface IngestionWarning {
 /** Returned when validation or ingestion succeeds. */
 export interface IngestionSuccess<T = Record<string, string>> {
   success: true
+  /**
+   * Describes what kind of run completed. Defaults to `'new_ingestion'`.
+   * Callers and admin panels use this to distinguish a genuine first ingestion
+   * from a safe no-op duplicate retry or a deliberate regeneration.
+   */
+  outcome: IngestionOutcome
   data: T
   warnings: IngestionWarning[]
 }
@@ -90,6 +116,7 @@ export function ingestionFail(
 export function ingestionOk<T>(
   data: T,
   warnings: IngestionWarning[] = [],
+  outcome: IngestionOutcome = 'new_ingestion',
 ): IngestionSuccess<T> {
-  return { success: true, data, warnings }
+  return { success: true, outcome, data, warnings }
 }

@@ -91,6 +91,17 @@ export const Gpt2PayloadSchema = z.object({
   content_request_id: z.string().min(1, 'content_request_id must be a non-empty string.'),
   handoff_id: z.string().min(1, 'handoff_id must be a non-empty string.'),
   generated_at: z.string(),
+  /**
+   * Optional caller-supplied identifier for this specific AI generation run.
+   * When provided, the ingestion layer uses it as an additional idempotency
+   * signal: if a draft already exists with the same run_id (and force_new_version
+   * is not true), the run is treated as a duplicate retry and the existing
+   * record is returned without re-writing.
+   *
+   * Recommended format: UUID v4 or a descriptive slug (e.g. "run_20260311_abc").
+   * If omitted, idempotency relies solely on the content fingerprint (payload_hash).
+   */
+  run_id: z.string().optional(),
   article: Gpt2ArticleSchema,
   body_structured: BodyStructuredSchema,
   image_plan: z.array(ImagePlanEntrySchema),

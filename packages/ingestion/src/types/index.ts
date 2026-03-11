@@ -79,6 +79,12 @@ export interface Gpt1Payload {
   agent: 'gpt1'
   content_request_id: string
   generated_at: string
+  /**
+   * Optional caller-supplied identifier for this specific AI generation run.
+   * Used as an additional idempotency signal alongside `payload_hash`.
+   * See contracts/gpt1.schema.ts for full documentation.
+   */
+  run_id?: string
   brief: Gpt1Brief
   sources: Gpt1Source[]
   claims: Gpt1Claim[]
@@ -140,6 +146,12 @@ export interface Gpt2Payload {
   /** Must resolve to an existing writer_handoffs.id row */
   handoff_id: string
   generated_at: string
+  /**
+   * Optional caller-supplied identifier for this specific AI generation run.
+   * Used as an additional idempotency signal alongside `payload_hash`.
+   * See contracts/gpt2.schema.ts for full documentation.
+   */
+  run_id?: string
   article: Gpt2Article
   body_structured: BodyStructured
   image_plan: ImagePlanEntry[]

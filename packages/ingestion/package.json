@@ -45,6 +45,10 @@
     "./orchestrators": {
       "types": "./dist/orchestrators/index.d.ts",
       "default": "./dist/orchestrators/index.js"
+    },
+    "./idempotency": {
+      "types": "./dist/idempotency/index.d.ts",
+      "default": "./dist/idempotency/index.js"
     }
   },
   "scripts": {

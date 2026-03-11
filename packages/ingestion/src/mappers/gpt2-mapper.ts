@@ -35,6 +35,19 @@ export interface ArticleDraftInsert {
   metadata: Record<string, unknown>
   current_version_number: 1
   layout_id: null
+  /**
+   * SHA-256 hex digest of content-meaningful GPT 2 payload fields.
+   * Set by the orchestrator after computing `computeGpt2Fingerprint`.
+   * NULL on rows ingested before this field was introduced.
+   * Used by the idempotency check to detect duplicate retries.
+   */
+  payload_hash?: string | null
+  /**
+   * Caller-supplied external run identifier for the GPT 2 generation.
+   * Optional. When present, the orchestrator also matches on this value
+   * to detect duplicate retries even for non-deterministic AI outputs.
+   */
+  run_id?: string | null
 }
 
 export interface ArticleVersionInsert {

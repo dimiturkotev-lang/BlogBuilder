@@ -42,10 +42,14 @@ export {
   logIngestionValidationFailed,
   logIngestionPersistFailed,
   logIngestionSucceeded,
+  logIngestionDuplicateRetry,
+  logIngestionRegeneration,
   isValidUuid,
   INGESTION_STARTED,
   INGESTION_VALIDATION_FAILED,
   INGESTION_PERSIST_FAILED,
   INGESTION_SUCCEEDED,
+  INGESTION_DUPLICATE_RETRY,
+  INGESTION_REGENERATION,
 } from './ingestion-logger.js'
 export type { IngestionEventType } from './ingestion-logger.js'
