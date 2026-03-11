@@ -1,93 +1,94 @@
 /**
- * app/page.tsx — Homepage (article listing)
+ * app/page.tsx — Homepage: recent published articles
  *
- * Renders the first page of published articles for this site.
- * This is a React Server Component — data fetching happens server-side,
- * no client JavaScript required for the page content.
+ * Responsibilities:
+ *   - Fetch a small set of recent published articles (RECENT_LIMIT)
+ *   - Display them using the shared ArticleCard component
+ *   - Link to the full article listing at /articles
+ *   - Handle empty and error states cleanly
+ *
+ * This page is intentionally narrower than the full listing page (/articles).
+ * It provides a "recent highlights" view, not a paginated archive.
  *
  * Revalidation:
- *   `export const revalidate = 60` triggers Next.js ISR — the page is
- *   regenerated at most once per minute on demand. Change this to 0 for
- *   fully dynamic (SSR) or `false` for fully static (rebuild only).
- *   Phase 5: On-demand revalidation via revalidatePath() will be triggered
- *   by the publishing Edge Function, making manual ISR intervals unnecessary.
+ *   ISR at 60 seconds. Phase 5: replaced by on-demand revalidatePath()
+ *   triggered by the publishing Edge Function.
+ *
+ * Scaling:
+ *   - Add a featured/hero article slot above the list when design allows
+ *   - Add category or tag filters at the listing page level, not here
+ *   - Increase RECENT_LIMIT or paginate when content volume warrants it
  */
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { getSiteArticleListing } from '@/lib/api'
 import { siteConfig } from '@/lib/site-config'
+import { ArticleCard } from '@/components/article/ArticleCard'
 
-// ISR: revalidate homepage listing every 60 seconds.
+// ISR: revalidate homepage every 60 seconds.
 export const revalidate = 60
+
+/** Number of recent articles shown on the homepage. */
+const RECENT_LIMIT = 6
+
+// ── Metadata ──────────────────────────────────────────────────────────────
 
 export const metadata: Metadata = {
   title: {
-    absolute: siteConfig.name
+    absolute: siteConfig.name,
   },
-  description: `Latest articles from ${siteConfig.name}.`
+  description: siteConfig.seo.description,
 }
 
-export default async function HomePage() {
-  const listing = await getSiteArticleListing(12, 0)
+// ── Page component ────────────────────────────────────────────────────────
 
-  // No listing → site not found in DB or no published articles yet
-  if (!listing || listing.articles.length === 0) {
+export default async function HomePage() {
+  const listing = await getSiteArticleListing(RECENT_LIMIT, 0)
+
+  // API error (RPC failed or site not found in DB)
+  if (listing === null) {
+    return (
+      <section className="article-listing article-listing--error">
+        <h1 className="article-listing__title">Welcome to {siteConfig.name}</h1>
+        <p className="article-listing__message">
+          Content is temporarily unavailable. Please try again shortly.
+        </p>
+      </section>
+    )
+  }
+
+  // Site live but no published articles yet
+  if (listing.articles.length === 0) {
     return (
       <section className="article-listing article-listing--empty">
-        <h1>Welcome to {siteConfig.name}</h1>
-        <p>No articles have been published yet. Check back soon.</p>
+        <h1 className="article-listing__title">Welcome to {siteConfig.name}</h1>
+        <p className="article-listing__message">
+          No articles have been published yet. Check back soon.
+        </p>
       </section>
     )
   }
 
   return (
     <section className="article-listing">
-      <h1 className="article-listing__title">Latest Articles</h1>
+      <h1 className="article-listing__title">Recent Articles</h1>
 
       <ul className="article-listing__list" role="list">
         {listing.articles.map((article) => (
-          <li key={article.slug} className="article-card">
-            <article>
-              <h2 className="article-card__title">
-                <Link href={`/articles/${article.slug}`}>
-                  {article.title}
-                </Link>
-              </h2>
-
-              {article.excerpt && (
-                <p className="article-card__excerpt">{article.excerpt}</p>
-              )}
-
-              <footer className="article-card__meta">
-                {article.published_at && (
-                  <time
-                    dateTime={article.published_at}
-                    className="article-card__date"
-                  >
-                    {new Date(article.published_at).toLocaleDateString('en-US', {
-                      year:  'numeric',
-                      month: 'long',
-                      day:   'numeric'
-                    })}
-                  </time>
-                )}
-                <Link
-                  href={`/articles/${article.slug}`}
-                  className="article-card__read-more"
-                  aria-label={`Read ${article.title}`}
-                >
-                  Read article →
-                </Link>
-              </footer>
-            </article>
+          <li key={article.slug}>
+            <ArticleCard article={article} />
           </li>
         ))}
       </ul>
 
-      {/* Pagination — Phase 4 MVP: single page. Phase 5: add prev/next controls. */}
-      <p className="article-listing__total">
-        Showing {listing.articles.length} of {listing.total} articles
-      </p>
+      {/* Link to full listing — visible when there are more articles than shown */}
+      {listing.total > RECENT_LIMIT && (
+        <nav className="article-listing__more" aria-label="Article archive">
+          <Link href="/articles" className="article-listing__view-all">
+            View all {listing.total} articles →
+          </Link>
+        </nav>
+      )}
     </section>
   )
 }

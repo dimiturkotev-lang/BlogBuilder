@@ -117,6 +117,25 @@ p, ul, ol, figure, blockquote, pre {
 .site-header .container {
   display:     flex;
   align-items: center;
+  gap:         var(--shelly-space-xl);
+}
+
+.site-nav {
+  display:     flex;
+  align-items: center;
+  gap:         var(--shelly-space-lg);
+  margin-left: auto;
+}
+
+.site-nav__link {
+  font-size:       0.9375rem;
+  font-weight:     500;
+  color:           var(--shelly-color-primary);
+  text-decoration: none;
+}
+
+.site-nav__link:hover {
+  color: var(--shelly-color-accent);
 }
 
 .site-logo {
@@ -507,6 +526,98 @@ p, ul, ol, figure, blockquote, pre {
 .article-listing--empty h1 {
   font-size: 1.5rem;
   color:     var(--shelly-color-primary);
+}
+
+/* Error state — same padding as empty; uses class-based title+message */
+.article-listing--error {
+  padding-block: var(--shelly-space-2xl);
+}
+
+/* Shared message text for empty and error states */
+.article-listing__message {
+  color: color-mix(in srgb, var(--shelly-color-text) 65%, transparent);
+  margin-block: 0 var(--shelly-space-md);
+}
+
+/* Header row — title + article count on listing page */
+.article-listing__header {
+  display:        flex;
+  align-items:    baseline;
+  gap:            var(--shelly-space-md);
+  flex-wrap:      wrap;
+  margin-bottom:  var(--shelly-space-xl);
+}
+
+.article-listing__header .article-listing__title {
+  margin-bottom: 0;
+}
+
+.article-listing__count {
+  font-size: 0.875rem;
+  color:     color-mix(in srgb, var(--shelly-color-text) 50%, transparent);
+  white-space: nowrap;
+}
+
+/* Homepage "View all articles" nav */
+.article-listing__more {
+  margin-top: var(--shelly-space-xl);
+}
+
+.article-listing__view-all {
+  display:         inline-block;
+  font-size:       0.9375rem;
+  font-weight:     500;
+  color:           var(--shelly-color-accent);
+  text-decoration: none;
+}
+
+.article-listing__view-all:hover {
+  text-decoration: underline;
+}
+
+/* Back link — used on error/empty states on inner pages */
+.article-listing__back-link {
+  display:         inline-block;
+  margin-top:      var(--shelly-space-sm);
+  font-size:       0.9375rem;
+  color:           var(--shelly-color-accent);
+  text-decoration: none;
+}
+
+.article-listing__back-link:hover {
+  text-decoration: underline;
+}
+
+/* Pagination */
+.article-listing__pagination {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  gap:             var(--shelly-space-lg);
+  margin-top:      var(--shelly-space-2xl);
+  padding-top:     var(--shelly-space-lg);
+  border-top:      1px solid var(--shelly-color-border);
+  font-size:       0.9375rem;
+}
+
+.article-listing__page-link {
+  color:           var(--shelly-color-accent);
+  text-decoration: none;
+  font-weight:     500;
+}
+
+.article-listing__page-link:hover {
+  text-decoration: underline;
+}
+
+.article-listing__page-link--disabled {
+  color:  color-mix(in srgb, var(--shelly-color-text) 35%, transparent);
+  cursor: default;
+}
+
+.article-listing__page-indicator {
+  font-size: 0.875rem;
+  color:     color-mix(in srgb, var(--shelly-color-text) 50%, transparent);
 }
 
 /* ── 8. Not found ─────────────────────────────────────────────────────────*/

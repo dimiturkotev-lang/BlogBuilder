@@ -19,6 +19,7 @@
  *   read site-b's siteConfig (different name, domain, theme, locale).
  */
 import type { Metadata, Viewport } from 'next'
+import Link                        from 'next/link'
 import { siteConfig }              from '@/lib/site-config'
 import { buildSiteMetadata }       from '@/lib/seo'
 import './globals.css'
@@ -72,6 +73,11 @@ export default function RootLayout({ children }: RootLayoutProps) {
             <a href="/" className="site-logo">
               {siteConfig.name}
             </a>
+            <nav className="site-nav" aria-label="Main navigation">
+              <Link href="/articles" className="site-nav__link">
+                Articles
+              </Link>
+            </nav>
           </div>
         </header>
 
