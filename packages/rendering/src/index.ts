@@ -1,8 +1,43 @@
 /**
  * @shelly/rendering — barrel export
  *
- * Phase 4: types only.
- * Block/slot/layout React components will be added in the rendering phase.
+ * Shared rendering layer for Shelly published article pages.
+ *
+ * Primary export for website apps:
+ *   import { ArticleRenderer } from '@shelly/rendering'
+ *
+ * Granular imports for admin panel / preview:
+ *   import { BlockRenderer }  from '@shelly/rendering/blocks'
+ *   import { SlotRenderer }   from '@shelly/rendering/slots'
+ *   import { resolveLayout }  from '@shelly/rendering/layouts'
  */
 
+// Types — single source of truth for the rendering contract
 export * from './types/index.js'
+
+// Top-level renderer — the primary integration point for website apps
+export { ArticleRenderer } from './ArticleRenderer.js'
+
+// Layout layer
+export {
+  StandardArticleLayout,
+  FallbackLayout,
+  resolveLayout,
+  isLayoutRegistered,
+  getRegisteredLayoutKeys
+} from './layouts/index.js'
+export type { LayoutProps } from './layouts/index.js'
+
+// Slot layer
+export { SlotRenderer } from './slots/index.js'
+
+// Block layer
+export {
+  BlockRenderer,
+  HeadingBlock,
+  ParagraphBlock,
+  ListBlock,
+  QuoteBlock,
+  ImageBlock,
+  CalloutBlock
+} from './blocks/index.js'
