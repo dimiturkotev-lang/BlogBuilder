@@ -1,0 +1,254 @@
+/**
+ * Admin-facing ingestion status and regeneration contract.
+ *
+ * This module defines the TypeScript types that the Phase 6 admin panel
+ * (and any future automation tools) should consume when displaying ingestion
+ * history or triggering retry/regeneration actions.
+ *
+ * Design decisions:
+ *   - Types are derived from the `ingestion_run_log` SQL view — no raw JSONB
+ *     parsing at the app layer.
+ *   - Outcome types map 1:1 to `logs.event_type` values so filter/display logic
+ *     is deterministic across DB queries and UI badges.
+ *   - Retry vs regeneration distinction is encoded as `IngestionRunKind`:
+ *       retry        = re-submit identical payload; idempotency layer handles it.
+ *       regeneration = new AI output; new ingestion flow; history preserved.
+ *   - Guard results carry a `reason` string suitable for display in the admin
+ *     UI tooltip/confirmation modal.
+ *   - Regeneration context objects give the admin panel exactly the fields it
+ *     needs to construct the next GPT invocation payload — no internal details leaked.
+ *
+ * No runtime dependencies — this file is pure types and works in any JS environment.
+ */
+
+// ─── Run status vocabulary ────────────────────────────────────────────────────
+
+/**
+ * Terminal outcome of a single ingestion orchestrator call, derived directly
+ * from `logs.event_type`. Maps 1:1 for unambiguous display and filtering.
+ *
+ * Admin panel badge mapping:
+ *   succeeded         → green  "Ingested"
+ *   regenerated       → blue   "New version"
+ *   duplicate_retry   → grey   "Already processed"
+ *   validation_failed → amber  "Validation error"
+ *   persist_failed    → red    "System error"
+ */
+export type IngestionRunStatus =
+  | 'succeeded'         // ingestion_succeeded — rows written, first ingestion
+  | 'regenerated'       // ingestion_regeneration — new draft/version created
+  | 'duplicate_retry'   // ingestion_duplicate_retry — no-op, idempotency blocked it
+  | 'validation_failed' // ingestion_validation_failed — contract/FK/idempotency rejection
+  | 'persist_failed'    // ingestion_persist_failed — DB write error after validation passed
+
+/**
+ * Distinguishes the intent of an ingestion run.
+ * Derived from `event_type` + `details.reason` for display.
+ *
+ * - first_ingestion : No prior successful ingestion existed for this context.
+ * - retry           : Client re-submitted an identical payload; idempotency detected it.
+ * - regeneration    : A new AI output was intentionally introduced (`force_new_version`).
+ */
+export type IngestionRunKind = 'first_ingestion' | 'retry' | 'regeneration'
+
+// ─── Admin read model: run record ────────────────────────────────────────────
+
+/**
+ * One row from `ingestion_run_log`. Represents the terminal event of a single
+ * ingestion orchestrator call, with current editorial state of the entity it created.
+ *
+ * Used by: list screens, detail panels, audit trails, retry decision logic.
+ */
+export interface IngestionRunRecord {
+  /** logs.id of the terminal event row. */
+  log_id: string
+  /** content_requests.id this run was for. */
+  content_request_id: string
+  /** Which agent produced this payload. */
+  agent: 'gpt1' | 'gpt2'
+  /** Terminal outcome of this run. */
+  status: IngestionRunStatus
+  /** High-level characterisation of why this run was made. */
+  kind: IngestionRunKind
+  /** When this event was recorded (ISO 8601 UTC). */
+  occurred_at: string
+  /** UUID of the admin user who triggered this run; null = automated/system. */
+  actor_id: string | null
+
+  // ── GPT 1 outcome fields (present when agent = 'gpt1') ───────────────────
+  /** article_briefs.id created or matched by this run. */
+  brief_id: string | null
+  /** writer_handoffs.id created alongside the brief. */
+  handoff_id: string | null
+  /** Current editorial status of the brief row (e.g. 'draft', 'approved'). */
+  brief_status: string | null
+  /** When the brief row was created. */
+  brief_created_at: string | null
+
+  // ── GPT 2 outcome fields (present when agent = 'gpt2') ───────────────────
+  /** article_drafts.id created or matched by this run. */
+  draft_id: string | null
+  /** article_versions.id created by this run (first version of a new draft). */
+  version_id: string | null
+  /** Current editorial status of the draft row (e.g. 'raw', 'approved'). */
+  draft_status: string | null
+  /** Article title as stored on the draft row. */
+  draft_title: string | null
+  /** Article slug as stored on the draft row. */
+  draft_slug: string | null
+  /** Current version number on the draft row. */
+  draft_current_version: number | null
+  /** When the draft row was created. */
+  draft_created_at: string | null
+
+  // ── Failure details (present on validation_failed / persist_failed) ───────
+  /** Machine-readable error code from `IngestionErrorCode`. */
+  error_code: string | null
+  /** Which pipeline stage failed ('parse' | 'fk_check' | 'idempotency'). */
+  error_stage: string | null
+
+  // ── Duplicate retry details (present on duplicate_retry) ──────────────────
+  /** Signal that triggered duplicate detection. */
+  duplicate_reason: 'payload_hash_match' | 'run_id_match' | null
+
+  // ── Quality signal ────────────────────────────────────────────────────────
+  /** Number of non-fatal warnings emitted during this run (0 on failure/retry). */
+  warning_count: number
+}
+
+// ─── Admin read model: history list entry ────────────────────────────────────
+
+/**
+ * Compact version of `IngestionRunRecord` for list screens.
+ * Omits draft body fields and detailed failure info — those are in the detail view.
+ */
+export type IngestionHistoryEntry = Pick<
+  IngestionRunRecord,
+  | 'log_id'
+  | 'content_request_id'
+  | 'agent'
+  | 'status'
+  | 'kind'
+  | 'occurred_at'
+  | 'actor_id'
+  | 'brief_id'
+  | 'brief_status'
+  | 'draft_id'
+  | 'draft_title'
+  | 'draft_status'
+  | 'error_code'
+  | 'warning_count'
+>
+
+// ─── Action guard ─────────────────────────────────────────────────────────────
+
+/**
+ * Result of a pre-flight guard check before offering a retry or regeneration action.
+ *
+ * Admin UI usage:
+ *   - If `allowed: false`, disable the action button and show `reason` as a tooltip.
+ *   - If `allowed: true` and `advisory` is present, show it as a warning in the
+ *     confirmation modal rather than blocking the action.
+ *   - `blocking_status` gives the admin context on what editorial state is in the way.
+ */
+export interface ActionGuardResult {
+  allowed: boolean
+  /** Human-readable explanation displayed in the admin UI. */
+  reason: string
+  /**
+   * Non-blocking advisory — allowed but the admin should be aware.
+   * Example: "A draft is currently in review. A new version will be created
+   * alongside it. Reviewers will need to select the preferred version."
+   */
+  advisory?: string
+  /** Editorial status value that is blocking the action (if allowed: false). */
+  blocking_status?: string
+}
+
+// ─── GPT 1 regeneration ───────────────────────────────────────────────────────
+
+/**
+ * Context the admin panel needs to trigger a new GPT 1 generation.
+ *
+ * "Regeneration" for GPT 1 means: ask GPT 1 to re-analyse the content_request
+ * and produce a new brief/sources/claims/handoff payload. The resulting payload
+ * should be submitted to `ingestGpt1` as a new payload — the idempotency layer
+ * will treat it as a new ingestion (different content fingerprint) and will reject
+ * it at the `brief_already_exists` stage unless the prior brief has been reset first.
+ *
+ * IMPORTANT: GPT 1 regeneration requires resetting the existing brief before the
+ * new payload can be ingested. The admin panel must first call the editorial reset
+ * action (managed by the editorial workflow, not the ingestion layer), then invoke
+ * GPT 1 again. This two-step requirement is communicated via `requires_brief_reset`.
+ */
+export interface Gpt1RegenerationContext {
+  content_request_id: string
+  /**
+   * A fresh UUID to pass as `run_id` in the new GPT 1 payload.
+   * Storing this ties the next ingestion run to this regeneration decision
+   * for audit purposes.
+   */
+  suggested_run_id: string
+  /** Current brief status — pass to the GPT 1 invocation for context logging. */
+  current_brief_id: string | null
+  current_brief_status: string | null
+  /**
+   * True when an existing approved brief must be reset before the new GPT 1
+   * output can be ingested. The admin panel should surface this as a two-step
+   * confirmation: "Reset existing brief → then trigger GPT 1".
+   */
+  requires_brief_reset: boolean
+}
+
+/**
+ * Result returned to the admin panel for a GPT 1 regeneration request.
+ * Check `guard.allowed` before showing the regeneration button as active.
+ */
+export interface Gpt1RegenerateActionResult {
+  guard: ActionGuardResult
+  /** Populated only when `guard.allowed: true`. */
+  context?: Gpt1RegenerationContext
+}
+
+// ─── GPT 2 regeneration ───────────────────────────────────────────────────────
+
+/**
+ * Context the admin panel needs to trigger a new GPT 2 generation.
+ *
+ * "Regeneration" for GPT 2 means: ask GPT 2 to produce a new draft for the same
+ * content_request, submitting the output with `force_new_version: true`. This
+ * creates a new `article_drafts` row alongside any existing draft — no rows are
+ * overwritten. The `suggested_run_id` should be passed in the new payload so the
+ * resulting ingestion is tied to this admin action in the audit trail.
+ */
+export interface Gpt2RegenerationContext {
+  content_request_id: string
+  /**
+   * The handoff_id to include in the new GPT 2 payload.
+   * Derived from the most recent approved writer_handoffs row for this request.
+   */
+  handoff_id: string
+  /**
+   * A fresh UUID to pass as `run_id` in the new GPT 2 payload.
+   */
+  suggested_run_id: string
+  /** Current draft status on the most recent draft for this content_request. */
+  current_draft_id: string | null
+  current_draft_status: string | null
+  /**
+   * `force_new_version` must be set to `true` in the GPT 2 payload when this
+   * context is used, to instruct the ingestion layer to create a new draft
+   * alongside existing ones rather than rejecting as a duplicate.
+   */
+  force_new_version: true
+}
+
+/**
+ * Result returned to the admin panel for a GPT 2 regeneration request.
+ * Check `guard.allowed` before showing the regeneration button as active.
+ */
+export interface Gpt2RegenerateActionResult {
+  guard: ActionGuardResult
+  /** Populated only when `guard.allowed: true`. */
+  context?: Gpt2RegenerationContext
+}

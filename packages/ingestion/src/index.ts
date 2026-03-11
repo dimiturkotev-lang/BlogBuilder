@@ -77,6 +77,27 @@ export type { Gpt1IngestResult, Gpt2IngestResult } from './orchestrators/index.j
 // Idempotency — payload fingerprinting helpers (used by orchestrators; exposed for testing)
 export { computeGpt1Fingerprint, computeGpt2Fingerprint } from './idempotency/index.js'
 
+// Admin — ingestion run history queries and regeneration action guards
+export {
+  listIngestionRuns,
+  getIngestionRunDetail,
+  getLatestIngestionRun,
+  prepareGpt1Regeneration,
+  prepareGpt2Regeneration,
+  evaluateRetryEligibility,
+} from './admin/index.js'
+export type {
+  IngestionRunStatus,
+  IngestionRunKind,
+  IngestionRunRecord,
+  IngestionHistoryEntry,
+  ActionGuardResult,
+  Gpt1RegenerationContext,
+  Gpt2RegenerationContext,
+  Gpt1RegenerateActionResult,
+  Gpt2RegenerateActionResult,
+} from './admin/index.js'
+
 // Persistence, Workflow, Contracts, and Orchestrators are also available as subpath imports:
 //   import { persistGpt1, persistGpt2 } from '@shelly/ingestion/persistence'
 //   import { ... } from '@shelly/ingestion/workflow'

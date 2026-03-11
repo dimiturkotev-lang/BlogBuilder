@@ -49,6 +49,10 @@
     "./idempotency": {
       "types": "./dist/idempotency/index.d.ts",
       "default": "./dist/idempotency/index.js"
+    },
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "default": "./dist/admin/index.js"
     }
   },
   "scripts": {
