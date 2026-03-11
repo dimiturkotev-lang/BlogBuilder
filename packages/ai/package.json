@@ -1,0 +1,36 @@
+{
+  "name": "@shelly/ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Server-side OpenAI integration for GPT 1 and GPT 2 pipeline runs. Calls the OpenAI API, receives strict JSON output, and passes it through the @shelly/ingestion orchestration layer. Never imported by public website code.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./runners": {
+      "types": "./dist/runners/index.d.ts",
+      "default": "./dist/runners/index.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shelly/ingestion": "workspace:*",
+    "@supabase/supabase-js": "^2.99.0",
+    "openai": "^4.95.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5"
+  }
+}
