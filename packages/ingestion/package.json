@@ -41,6 +41,10 @@
     "./parsers": {
       "types": "./dist/parsers/index.d.ts",
       "default": "./dist/parsers/index.js"
+    },
+    "./orchestrators": {
+      "types": "./dist/orchestrators/index.d.ts",
+      "default": "./dist/orchestrators/index.js"
     }
   },
   "scripts": {

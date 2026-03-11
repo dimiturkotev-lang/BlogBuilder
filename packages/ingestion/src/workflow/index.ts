@@ -37,4 +37,15 @@
  * TODO: Implement helpers here as admin panel server actions are built out.
  */
 
-export type {} // placeholder — remove when first export is added
+export {
+  logIngestionStarted,
+  logIngestionValidationFailed,
+  logIngestionPersistFailed,
+  logIngestionSucceeded,
+  isValidUuid,
+  INGESTION_STARTED,
+  INGESTION_VALIDATION_FAILED,
+  INGESTION_PERSIST_FAILED,
+  INGESTION_SUCCEEDED,
+} from './ingestion-logger.js'
+export type { IngestionEventType } from './ingestion-logger.js'

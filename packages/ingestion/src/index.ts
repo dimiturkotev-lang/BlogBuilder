@@ -69,8 +69,13 @@ export type {
   ParseGpt2Result,
 } from './parsers/index.js'
 
-// Persistence, Workflow, and Contracts are available via subpath imports:
-//   import { ... } from '@shelly/ingestion/persistence'
+// Orchestrators — top-level end-to-end ingestion entry points
+export { ingestGpt1, ingestGpt2 } from './orchestrators/index.js'
+export type { Gpt1IngestResult, Gpt2IngestResult } from './orchestrators/index.js'
+
+// Persistence, Workflow, Contracts, and Orchestrators are also available as subpath imports:
+//   import { persistGpt1, persistGpt2 } from '@shelly/ingestion/persistence'
 //   import { ... } from '@shelly/ingestion/workflow'
 //   import { Gpt1PayloadSchema, Gpt2PayloadSchema } from '@shelly/ingestion/contracts'
-// They are not re-exported from the root barrel to keep it import-graph-clean.
+//   import { ingestGpt1, ingestGpt2 } from '@shelly/ingestion/orchestrators'
+// Persistence is not re-exported from the root barrel to keep the import graph clean.
