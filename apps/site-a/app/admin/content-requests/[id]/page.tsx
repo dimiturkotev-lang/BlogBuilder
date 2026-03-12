@@ -26,9 +26,10 @@
  */
 
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-session'
 import { fetchRequestDetail } from '@/lib/admin/request-detail'
-import type { ContentRequestDetail, BriefDetail, HandoffDetail, DraftDetail, VersionDetail, ClaimStatusCount } from '@/lib/admin/request-detail'
+import type { ContentRequestDetail, BriefDetail, HandoffDetail, DraftDetail, VersionDetail, ClaimStatusCount, SourceItem, ClaimItem } from '@/lib/admin/request-detail'
 import { RunGpt1Button } from '../_components/RunGpt1Button'
 import { RunGpt2Button } from '../_components/RunGpt2Button'
 
@@ -88,8 +89,8 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
   try {
     await requireAdminSession()
   } catch (err) {
-    const message = err instanceof AdminAuthError ? err.message : 'Authentication failed.'
-    return <AdminError title="Access Denied" message={message} />
+    if (err instanceof AdminAuthError) redirect('/admin/sign-in')
+    throw err
   }
 
   // ── 2. Data ───────────────────────────────────────────────────────────────
@@ -202,7 +203,7 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
           </p>
         )}
 
-        {/* Re-run action — client component */}
+        {/* GPT 1 actions — re-run + review brief editor */}
         <div className="detail-action-row">
           <RunGpt1Button
             contentRequestId={detail.id}
@@ -212,6 +213,16 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
               : 'brief_draft'
             }
           />
+          {/* Review GPT 1 — opens the editorial brief/handoff review page.
+              Complete GPT 1 review before running GPT 2. */}
+          {detail.brief && (
+            <Link
+              href={`/admin/content-requests/${detail.id}/brief`}
+              className="detail-action-btn detail-action-btn--secondary"
+            >
+              Review GPT 1 brief
+            </Link>
+          )}
           {detail.brief && (
             <p className="detail-action-row__hint">
               Re-running will overwrite the existing brief, sources, claims, and handoff.
@@ -220,41 +231,27 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
         </div>
       </section>
 
-      {/* ══ § 4: GPT 2 — ARTICLE DRAFT (placeholder) ════════════════════════
-          Phase 6: replace this placeholder with a full GPT 2 panel that shows
-          the latest article_drafts row and a triggerGpt2ForWriterHandoff action.
-          Render only when detail.handoff is not null (GPT 1 must have run first). */}
+      {/* ══ § 4: GPT 2 — ARTICLE DRAFT ═══════════════════════════════════════
+          Shows all three states:
+            A) No writer handoff → tell user to run GPT 1 first.
+            B) Handoff exists, no draft → show handoff summary + GPT 2 trigger.
+            C) Draft (and optionally version) exists → full draft/version summary
+               + proofread link + re-run button.
+          After a successful run, RunGpt2Button calls router.refresh() so RSC
+          data re-fetches and this section updates without a full browser reload.
+
+          PROOFREADING EDITOR ATTACHMENT:
+          § 4C links to /admin/content-requests/[id]/proofread once a draft exists.
+          The proofread page reads the latest article_versions row for editing. */}
       <section className="detail-section">
         <h2 className="detail-section__heading">GPT 2 — Article Draft</h2>
         <Gpt2Panel
           handoff={detail.handoff}
           draft={detail.draft}
+          latestVersion={detail.latestVersion}
+          contentRequestId={detail.id}
         />
       </section>
-
-      {/* ══ § 5: LATEST DRAFT & VERSION SUMMARY ════════════════════════════════ */}
-      {detail.draft && (
-        <section className="detail-section">
-          <h2 className="detail-section__heading">Latest Draft &amp; Version</h2>
-          <DraftSummary
-            draft={detail.draft}
-            latestVersion={detail.latestVersion}
-            contentRequestId={detail.id}
-          />
-          {/* Proofreading editor link — wired Phase 6 */}
-          <div className="detail-action-row" style={{ marginTop: '0.75rem' }}>
-            <Link
-              href={`/admin/content-requests/${detail.id}/proofread`}
-              className="detail-proofread-link"
-            >
-              Open Proofreading Editor →
-            </Link>
-            <p className="detail-action-row__hint">
-              Review and edit the draft title, slug, SEO fields, body, and notes before approval.
-            </p>
-          </div>
-        </section>
-      )}
 
       {/* ══ § 6: APPROVAL & EDITORIAL HISTORY (placeholder) ════════════════════
           Phase 6: wire up approval_logs and editorial action functions here.
@@ -333,17 +330,64 @@ function Gpt1Summary({
         </dl>
       )}
 
-      {/* Claims breakdown */}
-      {brief.claim_counts.length > 0 && (
-        <div className="gpt1-summary__claims">
-          <h3 className="gpt1-summary__label">Claims by Status</h3>
-          <div className="gpt1-summary__claim-pills">
-            {brief.claim_counts.map((c) => (
-              <span key={c.verification_status} className={`detail-badge detail-badge--claim-${c.verification_status}`}>
-                {VERIFICATION_LABELS[c.verification_status] ?? c.verification_status}: {c.count}
-              </span>
+      {/* Sources list */}
+      <div className="gpt1-summary__sources-section">
+        <h3 className="gpt1-summary__label">
+          Sources
+          {brief.source_count > 0 && (
+            <span className="gpt1-summary__label-count">{brief.source_count}</span>
+          )}
+        </h3>
+        {brief.sources.length === 0 ? (
+          <p className="gpt1-summary__text gpt1-summary__text--muted">No sources recorded.</p>
+        ) : (
+          <ul className="gpt1-source-list">
+            {brief.sources.map((src) => (
+              <SourceRow key={src.id} source={src} />
             ))}
-          </div>
+            {brief.source_count > brief.sources.length && (
+              <li className="gpt1-source-list__more">
+                + {brief.source_count - brief.sources.length} more source{brief.source_count - brief.sources.length !== 1 ? 's' : ''} in database
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+
+      {/* Claims breakdown + list */}
+      {(brief.claim_counts.length > 0 || brief.topClaims.length > 0) && (
+        <div className="gpt1-summary__claims">
+          <h3 className="gpt1-summary__label">
+            Claims
+            {totalClaims > 0 && (
+              <span className="gpt1-summary__label-count">{totalClaims}</span>
+            )}
+          </h3>
+
+          {/* Status summary pills */}
+          {brief.claim_counts.length > 0 && (
+            <div className="gpt1-summary__claim-pills">
+              {brief.claim_counts.map((c) => (
+                <span key={c.verification_status} className={`detail-badge detail-badge--claim-${c.verification_status}`}>
+                  {VERIFICATION_LABELS[c.verification_status] ?? c.verification_status}: {c.count}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Individual claim texts */}
+          {brief.topClaims.length > 0 && (
+            <ol className="gpt1-claim-list">
+              {brief.topClaims.map((claim) => (
+                <ClaimRow key={claim.id} claim={claim} />
+              ))}
+              {totalClaims > brief.topClaims.length && (
+                <li className="gpt1-claim-list__more">
+                  … {totalClaims - brief.topClaims.length} more claim{totalClaims - brief.topClaims.length !== 1 ? 's' : ''} in database
+                </li>
+              )}
+            </ol>
+          )}
         </div>
       )}
 
@@ -382,52 +426,190 @@ function Gpt1Summary({
   )
 }
 
+// ─── Source row ───────────────────────────────────────────────────────────────
+
+function SourceRow({ source }: { source: SourceItem }) {
+  const displayTitle = source.title ?? source.url ?? 'Untitled source'
+  const domain = (() => {
+    if (!source.url) return null
+    try { return new URL(source.url).hostname.replace(/^www\./, '') } catch { return null }
+  })()
+
+  return (
+    <li className="gpt1-source-item">
+      <div className="gpt1-source-item__main">
+        {source.url ? (
+          <a
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="gpt1-source-item__title"
+          >
+            {displayTitle}
+          </a>
+        ) : (
+          <span className="gpt1-source-item__title gpt1-source-item__title--no-link">
+            {displayTitle}
+          </span>
+        )}
+        <div className="gpt1-source-item__meta">
+          {domain && <span className="gpt1-source-item__domain">{domain}</span>}
+          {source.publisher && source.publisher !== domain && (
+            <span className="gpt1-source-item__publisher">{source.publisher}</span>
+          )}
+          {source.source_type && (
+            <span className="gpt1-source-item__type">{source.source_type}</span>
+          )}
+          {source.credibility_status && (
+            <span className={`gpt1-source-item__cred gpt1-source-item__cred--${source.credibility_status}`}>
+              {source.credibility_status}
+            </span>
+          )}
+        </div>
+      </div>
+    </li>
+  )
+}
+
+// ─── Claim row ────────────────────────────────────────────────────────────────
+
+function ClaimRow({ claim }: { claim: ClaimItem }) {
+  return (
+    <li className="gpt1-claim-item">
+      <span className={`gpt1-claim-item__badge gpt1-claim-item__badge--${claim.verification_status}`}>
+        {VERIFICATION_LABELS[claim.verification_status] ?? claim.verification_status}
+      </span>
+      <span className="gpt1-claim-item__text">{claim.claim_text}</span>
+      {claim.claim_type && (
+        <span className="gpt1-claim-item__type">{claim.claim_type}</span>
+      )}
+    </li>
+  )
+}
+
 // ─── GPT 2 Panel ─────────────────────────────────────────────────────────────
 
 /**
- * Server component. Renders the GPT 2 trigger and writer handoff status.
- * Re-running GPT 2 creates a new article_drafts + article_versions row;
- * previous drafts are retained (no cascade delete).
+ * Server component. Unified GPT 2 section covering all three states:
+ *   A) No writer handoff yet   → prompt user to run GPT 1 first.
+ *   B) Handoff ready, no draft → show handoff summary + GPT 2 trigger.
+ *   C) Draft (and version) exists → full human-readable draft/version digest
+ *      + proofread navigation links + re-run button.
+ *
+ * SCALING NOTE: data is fetched once in fetchRequestDetail and passed down.
+ * No additional DB round-trip. Safe for future multi-site contexts because
+ * all IDs are scoped to a single content_request row.
+ *
+ * PROOFREADING EDITOR ATTACHMENT:
+ * When draft + version exist, a prominent "Open Proofreading Editor" link
+ * appears at the top of the draft block. This links to
+ * /admin/content-requests/[id]/proofread which loads the latest version.
  */
 function Gpt2Panel({
   handoff,
   draft,
+  latestVersion,
+  contentRequestId,
 }: {
   handoff: HandoffDetail | null
   draft: DraftDetail | null
+  latestVersion: VersionDetail | null
+  contentRequestId: string
 }) {
+  // ── State A: GPT 1 hasn't produced a handoff yet ──────────────────────────
   if (!handoff) {
     return (
-      <p className="detail-empty">
-        GPT 1 must complete and produce a writer handoff before GPT 2 can be triggered.
-        Use the GPT 1 section above to run the research pipeline first.
-      </p>
+      <div className="gpt2-panel">
+        <div className="gpt2-panel__empty-state">
+          <span className="gpt2-panel__empty-icon" aria-hidden="true">✎</span>
+          <div>
+            <p className="gpt2-panel__empty-title">No writer handoff yet</p>
+            <p className="gpt2-panel__empty-hint">
+              GPT 1 must complete and produce a writer handoff before GPT 2 can be
+              triggered. Use the <strong>GPT 1 — Research &amp; Brief</strong> section
+              above to run the research pipeline first.
+            </p>
+          </div>
+        </div>
+      </div>
     )
   }
 
+  // ── State B: Handoff ready, GPT 2 not run yet ─────────────────────────────
+  if (!draft) {
+    return (
+      <div className="gpt2-panel">
+        <div className="gpt2-panel__handoff">
+          <span className="gpt2-panel__handoff-label">Writer handoff</span>
+          <span className={`detail-badge detail-badge--brief-${handoff.handoff_status}`}>
+            {handoff.handoff_status}
+          </span>
+          <span className="gpt1-summary__date">{formatDateTime(handoff.created_at)}</span>
+        </div>
+
+        <div className="gpt2-panel__empty-state gpt2-panel__empty-state--inline">
+          <span className="gpt2-panel__empty-icon" aria-hidden="true">○</span>
+          <p className="gpt2-panel__empty-title">
+            GPT 2 has not been run yet for this request.
+          </p>
+        </div>
+
+        <div className="detail-action-row">
+          <RunGpt2Button
+            writerHandoffId={handoff.id}
+            hasExistingDraft={false}
+            contentRequestId={contentRequestId}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  // ── State C: Draft (and optionally version) exists ────────────────────────
   return (
     <div className="gpt2-panel">
-      {/* Handoff status row */}
+      {/* Compact handoff reference row */}
       <div className="gpt2-panel__handoff">
         <span className="gpt2-panel__handoff-label">Writer handoff</span>
         <span className={`detail-badge detail-badge--brief-${handoff.handoff_status}`}>
           {handoff.handoff_status}
         </span>
-        <code className="detail-code gpt2-panel__handoff-id">{handoff.id}</code>
         <span className="gpt1-summary__date">{formatDateTime(handoff.created_at)}</span>
       </div>
 
-      {/* RunGpt2Button — client component; passes handoff id to the server action */}
+      <hr className="gpt2-panel__divider" />
+
+      {/* Full draft + version digest — no raw JSON, block counts only */}
+      <DraftSummary
+        draft={draft}
+        latestVersion={latestVersion}
+        contentRequestId={contentRequestId}
+      />
+
+      {/* Primary navigation into proofreading — visible once a draft exists.
+          PROOFREADING EDITOR ATTACHMENT: target page reads the latest version row. */}
+      <div className="detail-action-row gpt2-panel__proofread-row">
+        <Link
+          href={`/admin/content-requests/${contentRequestId}/proofread`}
+          className="detail-proofread-link"
+        >
+          Open Proofreading Editor →
+        </Link>
+        <p className="detail-action-row__hint">
+          Review and edit the draft title, slug, SEO fields, body, and notes before approval.
+        </p>
+      </div>
+
+      {/* Re-run trigger */}
       <div className="detail-action-row">
         <RunGpt2Button
           writerHandoffId={handoff.id}
-          hasExistingDraft={!!draft}
+          hasExistingDraft={true}
+          contentRequestId={contentRequestId}
         />
-        {draft && (
-          <p className="detail-action-row__hint">
-            Re-running GPT 2 creates a new draft and version. The previous draft row is preserved.
-          </p>
-        )}
+        <p className="detail-action-row__hint">
+          Re-running creates a new draft version. The previous draft row is preserved in the database.
+        </p>
       </div>
     </div>
   )
@@ -443,6 +625,10 @@ function Gpt2Panel({
  * SCALING NOTE: uses data already fetched server-side in fetchRequestDetail.
  * No additional DB round-trip. Safe for future multi-site contexts because
  * draft data is scoped to a single content_request_id.
+ *
+ * PROOFREADING EDITOR ATTACHMENT:
+ * "Edit this version →" inside the version block links to the proofread page.
+ * The proofread page uses the content_request id to locate the latest version.
  */
 function DraftSummary({
   draft,
@@ -456,10 +642,11 @@ function DraftSummary({
 }) {
   return (
     <div className="draft-summary">
-      {/* Draft meta row */}
+
+      {/* ── Draft meta row ─────────────────────────────────────────────── */}
       <div className="draft-summary__meta">
         <span className={`detail-badge detail-badge--draft-${draft.draft_status}`}>
-          Draft: {draft.draft_status}
+          Draft: {draft.draft_status.replace('_', ' ')}
         </span>
         <span className="gpt1-summary__counts">v{draft.current_version_number}</span>
         <span className="gpt1-summary__date">
@@ -470,11 +657,11 @@ function DraftSummary({
         </span>
       </div>
 
-      {/* Core content fields */}
-      <dl className="detail-dl" style={{ marginTop: '0.75rem' }}>
+      {/* ── Core draft content fields ───────────────────────────────────── */}
+      <dl className="detail-dl draft-summary__core-dl">
         <div className="detail-dl__row">
-          <dt>Title</dt>
-          <dd>{draft.title}</dd>
+          <dt>Headline</dt>
+          <dd className="draft-summary__headline">{draft.title}</dd>
         </div>
         <div className="detail-dl__row">
           <dt>Slug</dt>
@@ -483,12 +670,12 @@ function DraftSummary({
         {draft.excerpt && (
           <div className="detail-dl__row">
             <dt>Excerpt</dt>
-            <dd>{draft.excerpt}</dd>
+            <dd className="draft-summary__excerpt">{draft.excerpt}</dd>
           </div>
         )}
       </dl>
 
-      {/* SEO fields */}
+      {/* ── SEO fields ─────────────────────────────────────────────────── */}
       {(draft.seo_title || draft.seo_description || (draft.seo_keywords && draft.seo_keywords.length > 0)) && (
         <div className="draft-summary__seo">
           <h3 className="gpt1-summary__label">SEO</h3>
@@ -515,7 +702,7 @@ function DraftSummary({
         </div>
       )}
 
-      {/* Structural summary — block count + featured image plan presence */}
+      {/* ── Body structure pills ────────────────────────────────────────── */}
       <div className="draft-summary__structure">
         {draft.body_block_count !== null ? (
           <span className="draft-summary__struct-pill">
@@ -523,7 +710,7 @@ function DraftSummary({
           </span>
         ) : (
           <span className="draft-summary__struct-pill draft-summary__struct-pill--unknown">
-            Body structure: shape unrecognised
+            Body structure: unrecognised shape
           </span>
         )}
         {draft.has_featured_image_plan && (
@@ -533,42 +720,75 @@ function DraftSummary({
         )}
       </div>
 
-      {/* Latest version */}
+      {/* ── Latest version block ────────────────────────────────────────── */}
       {latestVersion ? (
         <div className="draft-summary__version">
           <h3 className="gpt1-summary__label">
             Latest Version — v{latestVersion.version_number}
           </h3>
-          <div className="gpt2-panel__handoff">
+
+          {/* Version status + timestamp */}
+          <div className="draft-summary__version-meta">
             <span className={`detail-badge detail-badge--version-${latestVersion.version_status}`}>
               {latestVersion.version_status}
             </span>
             <span className="gpt1-summary__date">{formatDateTime(latestVersion.created_at)}</span>
           </div>
 
-          {/* Show version title/slug only when they differ from the draft */}
-          {(latestVersion.title !== draft.title || latestVersion.slug !== draft.slug) && (
-            <dl className="detail-dl detail-dl--compact">
-              {latestVersion.title !== draft.title && (
-                <div className="detail-dl__row">
-                  <dt>Version Title</dt>
-                  <dd>{latestVersion.title}</dd>
-                </div>
-              )}
-              {latestVersion.slug !== draft.slug && (
-                <div className="detail-dl__row">
-                  <dt>Version Slug</dt>
-                  <dd><code className="detail-code">{latestVersion.slug}</code></dd>
-                </div>
-              )}
-            </dl>
-          )}
+          {/* Version fields that differ from the draft — show only deltas */}
+          {(() => {
+            const titleDiff = latestVersion.title !== draft.title
+            const slugDiff  = latestVersion.slug  !== draft.slug
+            const excerptDiff = latestVersion.excerpt && latestVersion.excerpt !== draft.excerpt
+            const seoTitleDiff = latestVersion.seo_title && latestVersion.seo_title !== draft.seo_title
+            const seoDescDiff  = latestVersion.seo_description && latestVersion.seo_description !== draft.seo_description
+            const hasDiff = titleDiff || slugDiff || excerptDiff || seoTitleDiff || seoDescDiff
+            if (!hasDiff) return null
+            return (
+              <dl className="detail-dl detail-dl--compact">
+                {titleDiff && (
+                  <div className="detail-dl__row">
+                    <dt>Headline</dt>
+                    <dd className="draft-summary__headline">{latestVersion.title}</dd>
+                  </div>
+                )}
+                {slugDiff && (
+                  <div className="detail-dl__row">
+                    <dt>Slug</dt>
+                    <dd><code className="detail-code">{latestVersion.slug}</code></dd>
+                  </div>
+                )}
+                {excerptDiff && (
+                  <div className="detail-dl__row">
+                    <dt>Excerpt</dt>
+                    <dd className="draft-summary__excerpt">{latestVersion.excerpt}</dd>
+                  </div>
+                )}
+                {seoTitleDiff && (
+                  <div className="detail-dl__row">
+                    <dt>SEO Title</dt>
+                    <dd>{latestVersion.seo_title}</dd>
+                  </div>
+                )}
+                {seoDescDiff && (
+                  <div className="detail-dl__row">
+                    <dt>Meta Desc</dt>
+                    <dd>{latestVersion.seo_description}</dd>
+                  </div>
+                )}
+              </dl>
+            )
+          })()}
 
-          {/* Version structural summary */}
-          <div className="draft-summary__structure" style={{ marginTop: '0.5rem' }}>
-            {latestVersion.body_block_count !== null && (
+          {/* Version body structure */}
+          <div className="draft-summary__structure" style={{ marginTop: '0.4rem' }}>
+            {latestVersion.body_block_count !== null ? (
               <span className="draft-summary__struct-pill">
                 {latestVersion.body_block_count} block{latestVersion.body_block_count !== 1 ? 's' : ''}
+              </span>
+            ) : (
+              <span className="draft-summary__struct-pill draft-summary__struct-pill--unknown">
+                Body structure: unrecognised shape
               </span>
             )}
             {latestVersion.has_featured_image_plan && (
@@ -579,13 +799,13 @@ function DraftSummary({
           </div>
 
           {latestVersion.version_notes && (
-            <p className="gpt1-summary__text gpt1-summary__text--muted" style={{ marginTop: '0.4rem' }}>
+            <p className="gpt1-summary__text gpt1-summary__text--muted draft-summary__version-notes">
               {latestVersion.version_notes}
             </p>
           )}
 
-          {/* Proofread link — version-level shortcut (wired Phase 6) */}
-          <div style={{ marginTop: '0.75rem' }}>
+          {/* Secondary proofread shortcut — version-level quick jump */}
+          <div className="draft-summary__version-actions">
             <Link
               href={`/admin/content-requests/${contentRequestId}/proofread`}
               className="detail-proofread-link detail-proofread-link--small"
@@ -595,9 +815,14 @@ function DraftSummary({
           </div>
         </div>
       ) : (
-        <p className="detail-empty" style={{ marginTop: '0.75rem' }}>
-          No version record found for this draft.
-        </p>
+        /* Draft exists but no version record yet — explicit labeled empty state */
+        <div className="draft-summary__no-version">
+          <span className="draft-summary__no-version-icon" aria-hidden="true">⚠</span>
+          <p className="draft-summary__no-version-text">
+            Draft saved but no version record found. The GPT 2 pipeline may have
+            completed partially — check the database or re-run GPT 2.
+          </p>
+        </div>
       )}
     </div>
   )
@@ -794,8 +1019,55 @@ const STYLES = `
     color: #888;
     font-family: var(--shelly-font-mono, monospace);
   }
-  /* ── GPT 2 panel ──────────────────────────────────────────────────────────────── */
+  /* ── GPT 2 panel ──────────────────────────────────────────────────────────── */
   .gpt2-panel { display: flex; flex-direction: column; gap: 0.75rem; }
+
+  .gpt2-panel__empty-state {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem;
+    background: var(--shelly-color-surface, #f5f5f5);
+    border-radius: 6px;
+    border: 1px dashed #d0d0d0;
+  }
+  .gpt2-panel__empty-state--inline {
+    padding: 0.5rem 0.75rem;
+    border: none;
+    background: transparent;
+  }
+  .gpt2-panel__empty-icon {
+    flex-shrink: 0;
+    font-size: 1.1rem;
+    color: #bbb;
+    line-height: 1;
+    margin-top: 0.1rem;
+  }
+  .gpt2-panel__empty-title {
+    margin: 0 0 0.2rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--shelly-color-primary, #1a1a2e);
+  }
+  .gpt2-panel__empty-hint {
+    margin: 0;
+    font-size: 0.8rem;
+    color: #666;
+    line-height: 1.5;
+  }
+
+  .gpt2-panel__divider {
+    border: none;
+    border-top: 1px solid var(--shelly-color-border, #e0e0e0);
+    margin: 0;
+  }
+
+  .gpt2-panel__proofread-row {
+    border-top: 1px solid var(--shelly-color-border, #e0e0e0);
+    padding-top: 0.75rem;
+    margin-top: 0.25rem;
+  }
+
   .gpt2-panel__handoff {
     display: flex;
     align-items: center;
@@ -811,22 +1083,29 @@ const STYLES = `
     color: #888;
     white-space: nowrap;
   }
-  .gpt2-panel__handoff-id {
-    font-size: 0.72rem;
-    color: #666;
-    max-width: 240px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 
-  /* ── Draft & Version summary ────────────────────────────────────────────────────── */
+  /* ── Draft & Version summary ──────────────────────────────────────────────── */
   .draft-summary { display: flex; flex-direction: column; gap: 0.9rem; }
   .draft-summary__meta {
     display: flex;
     align-items: center;
     gap: 0.6rem;
     flex-wrap: wrap;
+  }
+  .draft-summary__core-dl { margin-top: 0.5rem; }
+  .draft-summary__headline {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--shelly-color-primary, #1a1a2e);
+  }
+  .draft-summary__excerpt {
+    font-size: 0.85rem;
+    color: #555;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
   }
   .draft-summary__seo { display: flex; flex-direction: column; gap: 0.3rem; }
   .draft-summary__keywords {
@@ -864,6 +1143,41 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+  }
+  .draft-summary__version-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .draft-summary__version-notes {
+    margin-top: 0.2rem;
+  }
+  .draft-summary__version-actions {
+    margin-top: 0.4rem;
+  }
+
+  /* Empty state when draft exists but version record is missing */
+  .draft-summary__no-version {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.65rem 0.85rem;
+    background: #fff8e1;
+    border: 1px solid #ffe082;
+    border-radius: 5px;
+  }
+  .draft-summary__no-version-icon {
+    flex-shrink: 0;
+    font-size: 0.9rem;
+    color: #f9a825;
+    line-height: 1.4;
+  }
+  .draft-summary__no-version-text {
+    margin: 0;
+    font-size: 0.8rem;
+    color: #7c5e00;
+    line-height: 1.5;
   }
   /* ── GPT 1 summary ──────────────────────────────────────────────────────── */
   .gpt1-summary { display: flex; flex-direction: column; gap: 1rem; }
@@ -925,6 +1239,135 @@ const STYLES = `
     gap: 0.4rem;
   }
 
+  .gpt1-summary__label-count {
+    display: inline-block;
+    margin-left: 0.4rem;
+    background: #e3f2fd;
+    color: #1565c0;
+    font-size: 0.68rem;
+    font-weight: 700;
+    border-radius: 10px;
+    padding: 0 0.4rem;
+    vertical-align: middle;
+  }
+
+  .gpt1-summary__sources-section,
+  .gpt1-summary__claims { display: flex; flex-direction: column; gap: 0.35rem; }
+
+  /* ── Sources list ───────────────────────────────────────────────────────── */
+  .gpt1-source-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .gpt1-source-list__more {
+    font-size: 0.75rem;
+    color: #aaa;
+    font-style: italic;
+    padding: 0.1rem 0;
+  }
+  .gpt1-source-item {
+    padding: 0.5rem 0.75rem;
+    background: var(--shelly-color-surface, #f5f5f5);
+    border-radius: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .gpt1-source-item__title {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--shelly-color-accent, #0066cc);
+    text-decoration: none;
+    word-break: break-word;
+  }
+  .gpt1-source-item__title:hover { text-decoration: underline; }
+  .gpt1-source-item__title--no-link {
+    color: var(--shelly-color-text, #2d2d2d);
+  }
+  .gpt1-source-item__meta {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .gpt1-source-item__domain,
+  .gpt1-source-item__publisher {
+    font-size: 0.72rem;
+    color: #888;
+  }
+  .gpt1-source-item__type {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 0.1rem 0.35rem;
+    border-radius: 3px;
+    background: #e3f2fd;
+    color: #1565c0;
+    text-transform: capitalize;
+  }
+  .gpt1-source-item__cred {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.1rem 0.35rem;
+    border-radius: 3px;
+    text-transform: capitalize;
+  }
+  .gpt1-source-item__cred--verified     { background: #e8f5e9; color: #2e7d32; }
+  .gpt1-source-item__cred--unverified   { background: #fff8e1; color: #795548; }
+  .gpt1-source-item__cred--disputed     { background: #fce4ec; color: #880e4f; }
+  .gpt1-source-item__cred--excluded     { background: #f5f5f5; color: #888; }
+  .gpt1-source-item__cred--credible     { background: #e8f5e9; color: #2e7d32; }
+  .gpt1-source-item__cred--questionable { background: #fff3e0; color: #e65100; }
+
+  /* ── Claims list ────────────────────────────────────────────────────────── */
+  .gpt1-claim-list {
+    margin: 0.3rem 0 0;
+    padding: 0 0 0 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .gpt1-claim-list__more {
+    font-size: 0.75rem;
+    color: #aaa;
+    font-style: italic;
+    list-style: none;
+    padding: 0.1rem 0;
+  }
+  .gpt1-claim-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.875rem;
+    line-height: 1.55;
+  }
+  .gpt1-claim-item__badge {
+    flex-shrink: 0;
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0.1rem 0.35rem;
+    border-radius: 3px;
+    text-transform: capitalize;
+  }
+  .gpt1-claim-item__badge--verified     { background: #e8f5e9; color: #2e7d32; }
+  .gpt1-claim-item__badge--unverified   { background: #fff8e1; color: #795548; }
+  .gpt1-claim-item__badge--disputed     { background: #fce4ec; color: #880e4f; }
+  .gpt1-claim-item__badge--excluded     { background: #f5f5f5; color: #888; }
+  .gpt1-claim-item__text {
+    color: var(--shelly-color-text, #2d2d2d);
+    flex: 1 1 200px;
+  }
+  .gpt1-claim-item__type {
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    color: #aaa;
+    font-style: italic;
+  }
+
   /* ── Action row ─────────────────────────────────────────────────────────── */
   .detail-action-row {
     display: flex;
@@ -941,6 +1384,25 @@ const STYLES = `
     color: #999;
     font-style: italic;
   }
+
+  /* ── Generic action button (link-styled) ─────────────────────────────────── */
+  .detail-action-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.45rem 0.9rem;
+    border-radius: 5px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: opacity 0.15s;
+    white-space: nowrap;
+  }
+  .detail-action-btn--secondary {
+    background: var(--shelly-color-surface, #f0f0f0);
+    color: var(--shelly-color-primary, #1a1a2e);
+    border: 1px solid var(--shelly-color-border, #ccc);
+  }
+  .detail-action-btn--secondary:hover { opacity: 0.8; }
 
   /* ── Proofread link ─────────────────────────────────────────────────────── */
   .detail-proofread-link {

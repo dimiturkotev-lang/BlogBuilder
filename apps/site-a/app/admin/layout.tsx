@@ -16,6 +16,7 @@
  */
 
 import Link from 'next/link'
+import { SignOutButton } from './_components/SignOutButton'
 
 interface AdminLayoutProps {
   children: React.ReactNode
@@ -32,13 +33,15 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
           </Link>
         </div>
         <ul className="admin-nav__links">
-          {/* Phase 6: add links as admin sections are built */}
           <li>
             <Link href="/admin/content-requests" className="admin-nav__link">
               Content Requests
             </Link>
           </li>
         </ul>
+
+        {/* Sign-out — client component; clears session cookie and redirects to /admin/sign-in */}
+        <SignOutButton />
       </nav>
 
       {/* Admin page content */}
@@ -102,6 +105,25 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         .admin-content {
           width: 100%;
         }
+
+        .admin-nav__sign-out {
+          background: transparent;
+          border: 1px solid rgba(255,255,255,0.35);
+          color: rgba(255,255,255,0.85);
+          font-size: 0.8rem;
+          font-weight: 500;
+          padding: 0.25rem 0.65rem;
+          border-radius: 4px;
+          cursor: pointer;
+          transition: background 0.15s, color 0.15s;
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+        .admin-nav__sign-out:hover:not(:disabled) {
+          background: rgba(255,255,255,0.12);
+          color: #fff;
+        }
+        .admin-nav__sign-out:disabled { opacity: 0.5; cursor: not-allowed; }
       `}</style>
     </div>
   )

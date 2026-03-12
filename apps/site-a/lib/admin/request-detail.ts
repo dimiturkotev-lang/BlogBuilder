@@ -40,6 +40,24 @@ export interface ClaimStatusCount {
   count: number
 }
 
+/** A single source row fetched for human-readable display in the brief panel. */
+export interface SourceItem {
+  id: string
+  title: string | null
+  url: string | null
+  publisher: string | null
+  source_type: string | null
+  credibility_status: string | null
+}
+
+/** A single claim fetched for human-readable display in the brief panel. */
+export interface ClaimItem {
+  id: string
+  claim_text: string
+  claim_type: string | null
+  verification_status: string
+}
+
 export interface BriefDetail {
   id: string
   brief_status: string
@@ -50,7 +68,11 @@ export interface BriefDetail {
   seo_direction: string | null
   created_at: string
   source_count: number
+  /** Up to 5 source rows for human-readable display. */
+  sources: SourceItem[]
   claim_counts: ClaimStatusCount[]
+  /** Up to 10 claim rows for human-readable display, ordered by display_order. */
+  topClaims: ClaimItem[]
 }
 
 export interface HandoffDetail {
@@ -238,17 +260,21 @@ export async function fetchRequestDetail(id: string): Promise<RequestDetailResul
     const briefRow = briefResult.data
     const briefId = briefRow.id as string
 
-    // ── 3. Load sources count + claim counts in parallel (brief-dependent) ───
+    // ── 3. Load sources + claims in parallel (brief-dependent) ─────────────
     const [sourcesResult, claimsResult] = await Promise.all([
       supabase
         .from('sources')
-        .select('id', { count: 'exact', head: true })
-        .eq('article_brief_id', briefId),
+        .select('id, title, url, publisher, source_type, credibility_status')
+        .eq('article_brief_id', briefId)
+        .order('created_at', { ascending: true })
+        .limit(5),
 
       supabase
         .from('claims')
-        .select('verification_status')
-        .eq('article_brief_id', briefId),
+        .select('id, claim_text, claim_type, verification_status')
+        .eq('article_brief_id', briefId)
+        .order('display_order', { ascending: true, nullsFirst: false })
+        .limit(10),
     ])
 
     // Tally claim verification statuses.
@@ -261,6 +287,22 @@ export async function fetchRequestDetail(id: string): Promise<RequestDetailResul
       ([verification_status, count]) => ({ verification_status, count }),
     )
 
+    const sources: SourceItem[] = (sourcesResult.data ?? []).map((s) => ({
+      id: s.id as string,
+      title: s.title as string | null,
+      url: s.url as string | null,
+      publisher: s.publisher as string | null,
+      source_type: s.source_type as string | null,
+      credibility_status: s.credibility_status as string | null,
+    }))
+
+    const topClaims: ClaimItem[] = (claimsResult.data ?? []).map((c) => ({
+      id: c.id as string,
+      claim_text: c.claim_text as string,
+      claim_type: c.claim_type as string | null,
+      verification_status: (c.verification_status as string) ?? 'unknown',
+    }))
+
     brief = {
       id: briefId,
       brief_status: briefRow.brief_status as string,
@@ -270,8 +312,10 @@ export async function fetchRequestDetail(id: string): Promise<RequestDetailResul
       search_intent: briefRow.search_intent as string | null,
       seo_direction: briefRow.seo_direction as string | null,
       created_at: briefRow.created_at as string,
-      source_count: sourcesResult.count ?? 0,
+      source_count: sourcesResult.data?.length ?? 0,
+      sources,
       claim_counts,
+      topClaims,
     }
   }
 

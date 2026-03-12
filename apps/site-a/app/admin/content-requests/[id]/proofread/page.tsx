@@ -37,6 +37,7 @@
  */
 
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-session'
 import { fetchVersionForProofread } from '@/lib/admin/version-proofread'
 import { ProofreadForm } from './ProofreadForm'
@@ -69,8 +70,8 @@ export default async function ProofreadPage({ params }: PageProps) {
   try {
     await requireAdminSession()
   } catch (err) {
-    const message = err instanceof AdminAuthError ? err.message : 'Authentication failed.'
-    return <ProofreadError title="Access Denied" message={message} backHref={`/admin/content-requests/${id}`} />
+    if (err instanceof AdminAuthError) redirect('/admin/sign-in')
+    throw err
   }
 
   // ── 2. Data ────────────────────────────────────────────────────────────────

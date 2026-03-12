@@ -25,6 +25,8 @@
  *     once an admin sign-in page exists.
  */
 
+import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-session'
 import { fetchContentRequestQueue } from '@/lib/admin/queue'
 import type { QueueRow } from '@/lib/admin/queue'
@@ -81,9 +83,8 @@ export default async function ContentRequestQueuePage() {
     const session = await requireAdminSession()
     actorEmail = session.email
   } catch (err) {
-    const message =
-      err instanceof AdminAuthError ? err.message : 'Authentication failed.'
-    return <AccessDenied message={message} />
+    if (err instanceof AdminAuthError) redirect('/admin/sign-in')
+    throw err
   }
 
   // ── 2. Fetch queue data ───────────────────────────────────────────────────
@@ -230,6 +231,38 @@ export default async function ContentRequestQueuePage() {
           font-size: 0.875rem;
         }
 
+        .qrow-title-link {
+          text-decoration: none;
+          color: inherit;
+        }
+        .qrow-title-link:hover .qrow-title {
+          color: var(--shelly-color-accent, #0066cc);
+          text-decoration: underline;
+        }
+
+        .qrow-actions {
+          display: flex;
+          align-items: center;
+          gap: 0.4rem;
+          flex-wrap: wrap;
+        }
+
+        .qrow-view-btn {
+          display: inline-block;
+          padding: 0.22rem 0.6rem;
+          font-size: 0.72rem;
+          font-weight: 600;
+          color: var(--shelly-color-accent, #0066cc);
+          border: 1px solid var(--shelly-color-accent, #0066cc);
+          border-radius: 4px;
+          text-decoration: none;
+          white-space: nowrap;
+          transition: background 0.12s;
+        }
+        .qrow-view-btn:hover {
+          background: rgba(0,102,204,0.06);
+        }
+
         .qrow-topic {
           font-size: 0.78rem;
           color: #666;
@@ -314,8 +347,9 @@ function ContentRequestRow({ row }: { row: QueueRow }) {
     <tr>
       {/* Title + topic */}
       <td>
-        {/* Phase 6: wrap in <Link href={`/admin/content-requests/${row.id}`}> */}
-        <p className="qrow-title">{row.title}</p>
+        <Link href={`/admin/content-requests/${row.id}`} className="qrow-title-link">
+          <p className="qrow-title">{row.title}</p>
+        </Link>
         <p className="qrow-topic" title={row.topic}>{row.topic}</p>
       </td>
 
@@ -347,10 +381,15 @@ function ContentRequestRow({ row }: { row: QueueRow }) {
 
       {/* GPT 1 trigger — client component */}
       <td>
-        <RunGpt1Button
-          contentRequestId={row.id}
-          pipelineStage={row.pipeline_stage}
-        />
+        <div className="qrow-actions">
+          <Link href={`/admin/content-requests/${row.id}`} className="qrow-view-btn">
+            View
+          </Link>
+          <RunGpt1Button
+            contentRequestId={row.id}
+            pipelineStage={row.pipeline_stage}
+          />
+        </div>
       </td>
     </tr>
   )

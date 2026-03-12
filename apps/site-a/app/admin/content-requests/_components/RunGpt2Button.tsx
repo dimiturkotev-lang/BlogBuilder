@@ -56,11 +56,17 @@ interface RunGpt2ButtonProps {
   writerHandoffId: string
   /** True when an article_drafts row already exists for this request. */
   hasExistingDraft: boolean
+  /**
+   * UUID of the content_requests row — used to build the proofreading page URL
+   * shown in the success feedback after a run.
+   * PROOFREADING EDITOR ATTACHMENT: links from success feedback to /proofread.
+   */
+  contentRequestId?: string
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function RunGpt2Button({ writerHandoffId, hasExistingDraft }: RunGpt2ButtonProps) {
+export function RunGpt2Button({ writerHandoffId, hasExistingDraft, contentRequestId }: RunGpt2ButtonProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [result, setResult] = useState<TriggerGpt2Result | null>(null)
@@ -116,9 +122,16 @@ export function RunGpt2Button({ writerHandoffId, hasExistingDraft }: RunGpt2Butt
                   </span>
                 )}
                 {/* PROOFREADING EDITOR ATTACHMENT:
-                    Phase 6 next step — add a link to /admin/content-requests/.../proofread here.
-                    It will navigate to the proofread page passing result.data.draftId or
-                    result.data.versionId so the editor can load the correct body_structured. */}
+                    Links to the proofread page for this content request.
+                    The page reads the latest article_versions row automatically. */}
+                {(contentRequestId ?? result.data.contentRequestId) && (
+                  <a
+                    href={`/admin/content-requests/${contentRequestId ?? result.data.contentRequestId}/proofread`}
+                    className="gpt2-trigger__proofread-link"
+                  >
+                    Open Proofreading Editor →
+                  </a>
+                )}
               </span>
             </>
           ) : (
@@ -216,6 +229,17 @@ export function RunGpt2Button({ writerHandoffId, hasExistingDraft }: RunGpt2Butt
           opacity: 0.85;
           font-style: italic;
         }
+
+        .gpt2-trigger__proofread-link {
+          display: inline-block;
+          margin-top: 0.35rem;
+          font-size: 0.75rem;
+          font-weight: 600;
+          color: #1a5c2a;
+          text-decoration: underline;
+          text-underline-offset: 2px;
+        }
+        .gpt2-trigger__proofread-link:hover { opacity: 0.75; }
       `}</style>
     </div>
   )
