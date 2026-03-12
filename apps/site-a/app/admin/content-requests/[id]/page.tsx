@@ -236,16 +236,23 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
       {detail.draft && (
         <section className="detail-section">
           <h2 className="detail-section__heading">Latest Draft &amp; Version</h2>
-          <DraftSummary draft={detail.draft} latestVersion={detail.latestVersion} />
-          {/*
-           * PROOFREADING EDITOR ATTACHMENT POINT
-           * Phase 6 next step: add a Link/button here pointing to
-           *   /admin/content-requests/[id]/proofread
-           *
-           * The proofread page will load the article_versions row by id and
-           * render an editable block view of body_structured. Keep this
-           * comment and wrapping <section> as the mounting point.
-           */}
+          <DraftSummary
+            draft={detail.draft}
+            latestVersion={detail.latestVersion}
+            contentRequestId={detail.id}
+          />
+          {/* Proofreading editor link — wired Phase 6 */}
+          <div className="detail-action-row" style={{ marginTop: '0.75rem' }}>
+            <Link
+              href={`/admin/content-requests/${detail.id}/proofread`}
+              className="detail-proofread-link"
+            >
+              Open Proofreading Editor →
+            </Link>
+            <p className="detail-action-row__hint">
+              Review and edit the draft title, slug, SEO fields, body, and notes before approval.
+            </p>
+          </div>
         </section>
       )}
 
@@ -440,9 +447,12 @@ function Gpt2Panel({
 function DraftSummary({
   draft,
   latestVersion,
+  contentRequestId,
 }: {
   draft: DraftDetail
   latestVersion: VersionDetail | null
+  /** UUID of the parent content_requests row — used to link to the proofread page. */
+  contentRequestId: string
 }) {
   return (
     <div className="draft-summary">
@@ -574,13 +584,15 @@ function DraftSummary({
             </p>
           )}
 
-          {/*
-           * PROOFREADING EDITOR — version detail mounting point
-           * Phase 6 next step: add a Link to /admin/content-requests/[id]/proofread
-           * passing latestVersion.id so the editor page loads the correct
-           * body_structured into the block editor. Add it here, directly below
-           * the version structural summary.
-           */}
+          {/* Proofread link — version-level shortcut (wired Phase 6) */}
+          <div style={{ marginTop: '0.75rem' }}>
+            <Link
+              href={`/admin/content-requests/${contentRequestId}/proofread`}
+              className="detail-proofread-link detail-proofread-link--small"
+            >
+              Edit this version →
+            </Link>
+          </div>
         </div>
       ) : (
         <p className="detail-empty" style={{ marginTop: '0.75rem' }}>
@@ -929,6 +941,29 @@ const STYLES = `
     color: #999;
     font-style: italic;
   }
+
+  /* ── Proofread link ─────────────────────────────────────────────────────── */
+  .detail-proofread-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.45rem 0.9rem;
+    border-radius: 5px;
+    background: var(--shelly-color-primary, #1a1a2e);
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: opacity 0.15s;
+  }
+  .detail-proofread-link:hover { opacity: 0.85; }
+  .detail-proofread-link--small {
+    background: transparent;
+    color: var(--shelly-color-accent, #0066cc);
+    border: 1px solid var(--shelly-color-accent, #0066cc);
+    padding: 0.3rem 0.65rem;
+    font-size: 0.78rem;
+  }
+  .detail-proofread-link--small:hover { background: rgba(0,102,204,0.06); opacity: 1; }
 
   /* ── Empty / placeholder ────────────────────────────────────────────────── */
   .detail-empty {
