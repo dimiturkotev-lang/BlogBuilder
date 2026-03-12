@@ -4,23 +4,24 @@
   "private": true,
   "description": "Shelly — Website A (MVP site, Phase 4)",
   "scripts": {
-    "dev":       "next dev --port 3001",
-    "build":     "next build",
-    "start":     "next start --port 3001",
-    "lint":      "next lint",
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "next start --port 3001",
+    "lint": "next lint",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@shelly/rendering": "workspace:*",
     "@supabase/supabase-js": "^2.43.4",
     "next": "^15.2.4",
+    "openai": "^4.104.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "server-only": "^0.0.1"
   },
   "devDependencies": {
-    "@types/node":    "^20.14.0",
-    "@types/react":   "^19.0.0",
+    "@types/node": "^20.14.0",
+    "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "typescript": "^5.4.5"
   }
