@@ -165,6 +165,12 @@ export default async function DraftReviewPage({ params }: PageProps) {
           >
             Open Layout &amp; Assets
           </Link>
+          <Link
+            href={`/admin/article-versions/${data.versionId}/preview`}
+            className="dr-header__layout-link"
+          >
+            Open Final Preview
+          </Link>
         </div>
       </div>
 
@@ -183,10 +189,10 @@ export default async function DraftReviewPage({ params }: PageProps) {
        * that reads from layout_mappings and lets the editor assign a template.
        * Reference: supabase/migrations/20260310124610_phase3_layout_mapping_and_slot_assignments.sql
        *
-       * PREVIEW ATTACHMENT POINT (Phase 7):
-       * Add a <PreviewPanel versionId={data.versionId} /> that uses
-       * packages/rendering to assemble a preview URL/payload.
-       * Do NOT duplicate rendering logic here.
+      * FINAL PREVIEW NOTE (Phase 6):
+      * The final read-only preview route now lives at:
+      * /admin/article-versions/[versionId]/preview
+      * It invokes @shelly/rendering as the rendering source of truth.
        */}
 
       {/* ── Scoped page-level styles ──────────────────────────────────────── */}
@@ -331,6 +337,9 @@ const PAGE_STYLES = `
 
   .dr-header__actions {
     margin-top: 0.4rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
 
   .dr-header__layout-link {

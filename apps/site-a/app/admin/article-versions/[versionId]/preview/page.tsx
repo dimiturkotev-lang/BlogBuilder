@@ -1,0 +1,242 @@
+import Link from 'next/link'
+import { redirect } from 'next/navigation'
+import { ArticleRenderer } from '@shelly/rendering'
+import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
+import { fetchFinalPreviewData } from '@/lib/admin/final-preview'
+
+export const dynamic = 'force-dynamic'
+
+interface PageProps {
+  params: Promise<{ versionId: string }>
+}
+
+/**
+ * Final editorial preview page.
+ * Uses @shelly/rendering ArticleRenderer so this page mirrors production
+ * rendering behavior (layout, slots, blocks, and asset fallbacks) exactly.
+ */
+export default async function FinalPreviewPage({ params }: PageProps) {
+  const { versionId } = await params
+
+  try {
+    await requireAdminSession()
+  } catch (error) {
+    if (error instanceof AdminAuthError) redirect('/admin/sign-in')
+    throw error
+  }
+
+  const result = await fetchFinalPreviewData(versionId)
+  if (!result.ok) {
+    return (
+      <div className="fp-error">
+        <h1>{result.notFound ? 'Version not found' : 'Unable to load preview'}</h1>
+        <p>{result.error}</p>
+        <Link href="/admin/content-requests" className="fp-link">Back to content requests</Link>
+        <style>{PAGE_STYLES}</style>
+      </div>
+    )
+  }
+
+  const { context, payload, issues } = result
+
+  return (
+    <>
+      <nav className="fp-breadcrumb" aria-label="Breadcrumb">
+        <Link href="/admin/content-requests" className="fp-link">Content Requests</Link>
+        <span className="fp-sep" aria-hidden>&gt;</span>
+        <Link href={`/admin/content-requests/${context.contentRequestId}`} className="fp-link">
+          {context.contentRequestTitle}
+        </Link>
+        <span className="fp-sep" aria-hidden>&gt;</span>
+        <Link href={`/admin/article-versions/${context.versionId}/proofread`} className="fp-link">Draft Review</Link>
+        <span className="fp-sep" aria-hidden>&gt;</span>
+        <Link href={`/admin/article-versions/${context.versionId}/layout-assets`} className="fp-link">Layout and Assets</Link>
+        <span className="fp-sep" aria-hidden>&gt;</span>
+        <span className="fp-current">Final Preview</span>
+      </nav>
+
+      <header className="fp-header">
+        <h1 className="fp-title">Final Read-Only Preview</h1>
+        <p className="fp-meta">
+          {context.title} | Version {context.versionNumber} ({context.versionStatus}) | Draft status: {context.draftStatus}
+        </p>
+        <p className="fp-note">
+          This differs from GPT 2 draft review: that page is block-level readability review, while this page renders the selected layout and assigned slot assets via shared rendering.
+        </p>
+      </header>
+
+      {issues.length > 0 ? (
+        <section className="fp-issues" aria-live="polite">
+          <h2>Preview inputs are incomplete</h2>
+          <p>Complete layout and asset assignment before final rendering preview is available.</p>
+          <ul>
+            {issues.map((issue, idx) => (
+              <li key={`${issue.issueType}-${issue.slotKey ?? 'none'}-${idx}`}>
+                <strong>{issue.issueType}</strong>: {issue.issueMessage}
+              </li>
+            ))}
+          </ul>
+          <div className="fp-actions">
+            <Link href={`/admin/article-versions/${context.versionId}/layout-assets`} className="fp-btn fp-btn--primary">
+              Open Layout and Assets
+            </Link>
+            <Link href={`/admin/article-versions/${context.versionId}/proofread`} className="fp-btn fp-btn--ghost">
+              Back to Draft Review
+            </Link>
+          </div>
+        </section>
+      ) : payload ? (
+        <section className="fp-rendered">
+          {/* Rendering invocation lives here and stays package-owned (no app-local layout/slot/block reimplementation). */}
+          <ArticleRenderer payload={payload} />
+        </section>
+      ) : (
+        <section className="fp-issues" aria-live="polite">
+          <h2>Preview unavailable</h2>
+          <p>The draft exists, but preview inputs are incomplete.</p>
+        </section>
+      )}
+
+      <style>{PAGE_STYLES}</style>
+    </>
+  )
+}
+
+const PAGE_STYLES = `
+  .fp-breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+    margin-bottom: 1rem;
+    font-size: 0.8rem;
+    color: #8a8a8a;
+  }
+
+  .fp-link {
+    color: var(--shelly-color-accent, #0066cc);
+    text-decoration: none;
+  }
+
+  .fp-link:hover { text-decoration: underline; }
+
+  .fp-sep { color: #b5b5b5; }
+  .fp-current { color: #666; }
+
+  .fp-header {
+    margin-bottom: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .fp-title {
+    margin: 0;
+    font-size: 1.45rem;
+    color: var(--shelly-color-primary, #1a1a2e);
+  }
+
+  .fp-meta {
+    margin: 0;
+    color: #555;
+    font-size: 0.9rem;
+  }
+
+  .fp-note {
+    margin: 0;
+    color: #6b6b6b;
+    font-size: 0.84rem;
+    font-style: italic;
+  }
+
+  .fp-issues {
+    border: 1px solid #efcfb6;
+    background: #fff9f2;
+    border-radius: 8px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .fp-issues h2 {
+    margin: 0;
+    font-size: 1rem;
+    color: #7a3f04;
+  }
+
+  .fp-issues p {
+    margin: 0;
+    color: #7a4a1f;
+    font-size: 0.9rem;
+  }
+
+  .fp-issues ul {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    color: #623f1e;
+    font-size: 0.88rem;
+  }
+
+  .fp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .fp-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid transparent;
+  }
+
+  .fp-btn--primary {
+    background: #1f5d78;
+    border-color: #1f5d78;
+    color: #fff;
+  }
+
+  .fp-btn--ghost {
+    background: #fff;
+    border-color: #1f5d78;
+    color: #1f5d78;
+  }
+
+  .fp-rendered {
+    border: 1px solid var(--shelly-color-border, #e0e0e0);
+    border-radius: 8px;
+    background: #fff;
+    padding: 1rem;
+  }
+
+  .fp-error {
+    border: 1px solid #e3c6c6;
+    border-radius: 8px;
+    background: #fff8f8;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .fp-error h1 {
+    margin: 0;
+    font-size: 1.05rem;
+    color: #8a1f1f;
+  }
+
+  .fp-error p {
+    margin: 0;
+    color: #6f2f2f;
+    font-size: 0.9rem;
+  }
+`

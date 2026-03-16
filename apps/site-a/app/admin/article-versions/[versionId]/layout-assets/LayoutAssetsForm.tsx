@@ -200,6 +200,9 @@ export function LayoutAssetsForm({ data }: LayoutAssetsFormProps) {
           <button type="submit" className="la-btn la-btn--primary" disabled={isPending}>
             {isPending ? 'Saving...' : 'Save layout and assets'}
           </button>
+          <Link href={`/admin/article-versions/${data.versionId}/preview`} className="la-btn la-btn--ghost">
+            Open final preview
+          </Link>
           <Link href={`/admin/article-versions/${data.versionId}/proofread`} className="la-btn la-btn--ghost">
             Back to draft review
           </Link>

@@ -137,6 +137,11 @@ export function buildSiteMetadata(): Metadata {
     description:  siteConfig.seo.description,
     // metadataBase enables Next.js to resolve relative URLs in metadata
     metadataBase: new URL(`https://${siteConfig.domain}`),
+    icons: {
+      icon: '/icon.svg',
+      shortcut: '/icon.svg',
+      apple: '/icon.svg',
+    },
 
     openGraph: {
       siteName: siteConfig.name,

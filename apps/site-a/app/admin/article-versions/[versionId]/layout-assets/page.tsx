@@ -54,6 +54,20 @@ export default async function LayoutAssetsPage({ params }: PageProps) {
         <p className="la-meta">
           {data.title} | Version {data.versionNumber} ({data.versionStatus})
         </p>
+        <div className="la-header__actions">
+          <Link
+            href="/admin/assets/upload"
+            className="la-header__link"
+          >
+            Upload New Image
+          </Link>
+          <Link
+            href={`/admin/article-versions/${data.versionId}/preview`}
+            className="la-header__link"
+          >
+            Open Final Preview
+          </Link>
+        </div>
       </header>
 
       {/*
@@ -105,6 +119,30 @@ export default async function LayoutAssetsPage({ params }: PageProps) {
           margin: 0;
           color: #666;
           font-size: 0.9rem;
+        }
+
+        .la-header__actions {
+          margin-top: 0.35rem;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.5rem;
+        }
+
+        .la-header__link {
+          display: inline-flex;
+          align-items: center;
+          text-decoration: none;
+          border-radius: 6px;
+          border: 1px solid var(--shelly-color-accent, #0066cc);
+          color: var(--shelly-color-accent, #0066cc);
+          background: #fff;
+          font-size: 0.8rem;
+          font-weight: 600;
+          padding: 0.35rem 0.7rem;
+        }
+
+        .la-header__link:hover {
+          background: rgba(0, 102, 204, 0.06);
         }
 
         .la-page-error {

@@ -475,6 +475,14 @@ function Gpt2Card({
             Layout &amp; Assets
           </Link>
         )}
+        {latestVersion && (
+          <Link
+            href={`/admin/article-versions/${latestVersion.id}/preview`}
+            className="detail-action-btn"
+          >
+            Preview
+          </Link>
+        )}
         <p className="detail-action-row__hint">
           Review draft content, then assign layout and slot assets before preview.
         </p>

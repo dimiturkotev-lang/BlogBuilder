@@ -1,0 +1,473 @@
+import 'server-only'
+
+import { createClient } from '@supabase/supabase-js'
+import type {
+  BlockPayload,
+  PublishedArticlePayload,
+  ResolvedAsset,
+  SlotAssignment,
+  SlotDefinition,
+} from '@shelly/rendering'
+import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
+import { siteConfig } from '@/lib/site-config'
+
+interface PreviewIssue {
+  slotKey: string | null
+  issueType: 'no_layout_selected' | 'missing_required_slot' | 'missing_required_asset' | 'layout_slots_missing'
+  issueMessage: string
+}
+
+interface PreviewContext {
+  versionId: string
+  draftId: string
+  contentRequestId: string
+  contentRequestTitle: string
+  versionNumber: number
+  versionStatus: string
+  draftStatus: string
+  title: string
+  layoutKey: string | null
+}
+
+export type FinalPreviewFetchResult =
+  | {
+      ok: true
+      context: PreviewContext
+      payload: PublishedArticlePayload | null
+      issues: PreviewIssue[]
+    }
+  | {
+      ok: false
+      error: string
+      notFound?: boolean
+    }
+
+interface SiteRow {
+  id: string
+  slug: string
+  name: string
+  domain: string
+  default_locale: string
+}
+
+interface LayoutRow {
+  id: string
+  layout_key: string
+  name: string
+  schema_version: number
+  layout_definition: Record<string, unknown> | null
+}
+
+interface LayoutSlotRow {
+  slot_key: string
+  slot_name: string
+  slot_type: 'content' | 'media' | 'mixed'
+  is_required: boolean
+  display_order: number
+  slot_config: Record<string, unknown> | null
+}
+
+interface AssetRow {
+  id: string
+  storage_bucket: string
+  storage_path: string
+  alt_text: string | null
+  caption: string | null
+  attribution: string | null
+  mime_type: string
+  width_px: number | null
+  height_px: number | null
+}
+
+function makeClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!supabaseUrl || !serviceKey) return null
+  return createClient(supabaseUrl, serviceKey)
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null
+}
+
+function resolvePublicUrl(supabase: { storage: { from: (bucket: string) => { getPublicUrl: (path: string) => { data?: { publicUrl?: string } } } } }, asset: AssetRow): string {
+  const { data } = supabase.storage
+    .from(asset.storage_bucket)
+    .getPublicUrl(asset.storage_path)
+  return data?.publicUrl ?? ''
+}
+
+function resolveSlotOrder(layout: LayoutRow, slots: LayoutSlotRow[]): string[] {
+  const definition = layout.layout_definition
+  const hint = definition ? definition.slot_display_order_hint : null
+
+  if (Array.isArray(hint)) {
+    const keys = hint
+      .map((value) => asString(value))
+      .filter((value): value is string => value !== null)
+    if (keys.length > 0) return keys
+  }
+
+  return slots
+    .slice()
+    .sort((a, b) => a.display_order - b.display_order)
+    .map((slot) => slot.slot_key)
+}
+
+function buildSlotDefinitions(slots: LayoutSlotRow[]): SlotDefinition[] {
+  return slots
+    .slice()
+    .sort((a, b) => a.display_order - b.display_order)
+    .map((slot) => ({
+      slot_key: slot.slot_key,
+      slot_name: slot.slot_name,
+      slot_type: slot.slot_type,
+      is_required: slot.is_required,
+      display_order: slot.display_order,
+      slot_config: slot.slot_config ?? {},
+    }))
+}
+
+function collectImageAssetIds(blocks: BlockPayload[]): string[] {
+  const ids = new Set<string>()
+
+  for (const block of blocks) {
+    if (block.type !== 'image') continue
+    const data = asObject(block.data)
+    const assetId = asString(data?.asset_id)
+    if (assetId) ids.add(assetId)
+  }
+
+  return Array.from(ids)
+}
+
+function buildAssignments(params: {
+  versionId: string
+  slotDefinitions: SlotDefinition[]
+  blocks: BlockPayload[]
+  assetsById: Map<string, ResolvedAsset>
+}): Record<string, SlotAssignment[]> {
+  const { versionId, slotDefinitions, blocks, assetsById } = params
+
+  const bySlot = new Map<string, BlockPayload[]>()
+  for (const block of blocks) {
+    const slotBlocks = bySlot.get(block.slot) ?? []
+    slotBlocks.push(block)
+    bySlot.set(block.slot, slotBlocks)
+  }
+
+  const slots: Record<string, SlotAssignment[]> = {}
+
+  for (const slotDef of slotDefinitions) {
+    const slotBlocks = (bySlot.get(slotDef.slot_key) ?? []).slice()
+    slotBlocks.sort((a, b) => a.order - b.order)
+
+    slots[slotDef.slot_key] = slotBlocks.map((block, idx) => {
+      let asset: ResolvedAsset | null = null
+      if (block.type === 'image') {
+        const data = asObject(block.data)
+        const assetId = asString(data?.asset_id)
+        if (assetId) {
+          asset = assetsById.get(assetId) ?? null
+        }
+      }
+
+      return {
+        assignment_id: `preview:${versionId}:${slotDef.slot_key}:${idx + 1}`,
+        assignment_type: 'block_ref',
+        display_order: idx + 1,
+        block,
+        asset,
+        text_override: null,
+        assignment_data: {},
+      }
+    })
+  }
+
+  return slots
+}
+
+function buildReadinessIssues(params: {
+  slotDefinitions: SlotDefinition[]
+  slots: Record<string, SlotAssignment[]>
+}): PreviewIssue[] {
+  const { slotDefinitions, slots } = params
+  const issues: PreviewIssue[] = []
+
+  for (const slotDef of slotDefinitions) {
+    const assignments = slots[slotDef.slot_key] ?? []
+
+    if (slotDef.is_required && assignments.length === 0) {
+      issues.push({
+        slotKey: slotDef.slot_key,
+        issueType: 'missing_required_slot',
+        issueMessage: `Required slot "${slotDef.slot_key}" has no assigned content blocks.`,
+      })
+      continue
+    }
+
+    if (slotDef.is_required && (slotDef.slot_type === 'media' || slotDef.slot_type === 'mixed')) {
+      const hasResolvedAsset = assignments.some((assignment) => assignment.asset !== null)
+      if (!hasResolvedAsset) {
+        issues.push({
+          slotKey: slotDef.slot_key,
+          issueType: 'missing_required_asset',
+          issueMessage: `Required media slot "${slotDef.slot_key}" has no assigned image asset.`,
+        })
+      }
+    }
+  }
+
+  return issues
+}
+
+/**
+ * Assembles the final admin preview payload for a specific article version.
+ * This maps persisted editorial data into the rendering contract consumed by
+ * @shelly/rendering. Unlike GPT 2 draft review, this is layout + slot aware.
+ */
+export async function fetchFinalPreviewData(versionId: string): Promise<FinalPreviewFetchResult> {
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.' }
+  }
+
+  const { data: versionRow, error: versionError } = await supabase
+    .from('article_versions')
+    .select(`
+      id,
+      article_draft_id,
+      version_number,
+      version_status,
+      title,
+      slug,
+      excerpt,
+      seo_title,
+      seo_description,
+      seo_keywords,
+      body_structured,
+      layout_id,
+      layout_key_snap,
+      created_at
+    `)
+    .eq('id', versionId)
+    .single()
+
+  if (versionError || !versionRow) {
+    return {
+      ok: false,
+      error: versionError?.code === 'PGRST116'
+        ? 'Article version not found.'
+        : `Failed to load article version: ${versionError?.message ?? 'Unknown error.'}`,
+      notFound: versionError?.code === 'PGRST116',
+    }
+  }
+
+  const draftId = versionRow.article_draft_id as string
+
+  const [draftResult, siteResult] = await Promise.all([
+    supabase
+      .from('article_drafts')
+      .select('id, content_request_id, draft_status')
+      .eq('id', draftId)
+      .single(),
+    supabase
+      .from('sites')
+      .select('id, slug, name, domain, default_locale')
+      .eq('domain', siteConfig.domain)
+      .single(),
+  ])
+
+  if (draftResult.error || !draftResult.data) {
+    return { ok: false, error: 'Failed to load parent draft. The version may be orphaned.' }
+  }
+
+  if (siteResult.error || !siteResult.data) {
+    return { ok: false, error: `Failed to resolve site context for ${siteConfig.domain}.` }
+  }
+
+  const contentRequestId = draftResult.data.content_request_id as string
+
+  const { data: requestRow, error: requestError } = await supabase
+    .from('content_requests')
+    .select('id, title')
+    .eq('id', contentRequestId)
+    .single()
+
+  if (requestError || !requestRow) {
+    return { ok: false, error: 'Failed to load content request context for this version.' }
+  }
+
+  const context: PreviewContext = {
+    versionId: versionRow.id as string,
+    draftId,
+    contentRequestId,
+    contentRequestTitle: requestRow.title as string,
+    versionNumber: versionRow.version_number as number,
+    versionStatus: versionRow.version_status as string,
+    draftStatus: draftResult.data.draft_status as string,
+    title: versionRow.title as string,
+    layoutKey: (versionRow.layout_key_snap as string | null) ?? null,
+  }
+
+  const selectedLayoutId = versionRow.layout_id as string | null
+  if (!selectedLayoutId) {
+    return {
+      ok: true,
+      context,
+      payload: null,
+      issues: [{
+        slotKey: null,
+        issueType: 'no_layout_selected',
+        issueMessage: 'No layout is selected for this version. Assign a layout first.',
+      }],
+    }
+  }
+
+  const [layoutResult, slotsResult] = await Promise.all([
+    supabase
+      .from('layouts')
+      .select('id, layout_key, name, schema_version, layout_definition')
+      .eq('id', selectedLayoutId)
+      .single(),
+    supabase
+      .from('layout_slots')
+      .select('slot_key, slot_name, slot_type, is_required, display_order, slot_config')
+      .eq('layout_id', selectedLayoutId)
+      .order('display_order', { ascending: true }),
+  ])
+
+  if (layoutResult.error || !layoutResult.data) {
+    return { ok: false, error: 'Selected layout could not be loaded. Please re-save layout assignment.' }
+  }
+
+  if (slotsResult.error) {
+    return { ok: false, error: `Failed to load layout slots: ${slotsResult.error.message}` }
+  }
+
+  const layout = layoutResult.data as LayoutRow
+  const slotRows = (slotsResult.data ?? []) as LayoutSlotRow[]
+
+  if (slotRows.length === 0) {
+    return {
+      ok: true,
+      context,
+      payload: null,
+      issues: [{
+        slotKey: null,
+        issueType: 'layout_slots_missing',
+        issueMessage: 'The selected layout has no slots configured.',
+      }],
+    }
+  }
+
+  const slotDefinitions = buildSlotDefinitions(slotRows)
+
+  // Adapter note: this is the only app-local mapping from persisted JSON to
+  // canonical @shelly/rendering block payload objects.
+  const blocks = adaptBodyStructuredToRenderableBlocks(versionRow.body_structured ?? null)
+  const assetIds = collectImageAssetIds(blocks)
+
+  const assetsById = new Map<string, ResolvedAsset>()
+  if (assetIds.length > 0) {
+    const { data: assetRows, error: assetsError } = await supabase
+      .from('assets')
+      .select('id, storage_bucket, storage_path, alt_text, caption, attribution, mime_type, width_px, height_px')
+      .in('id', assetIds)
+
+    if (assetsError) {
+      return { ok: false, error: `Failed to load referenced assets: ${assetsError.message}` }
+    }
+
+    for (const row of (assetRows ?? []) as AssetRow[]) {
+      assetsById.set(row.id, {
+        asset_id: row.id,
+        public_url: resolvePublicUrl(supabase, row),
+        alt_text: row.alt_text,
+        caption: row.caption,
+        attribution: row.attribution,
+        mime_type: row.mime_type,
+        width_px: row.width_px,
+        height_px: row.height_px,
+      })
+    }
+  }
+
+  const slots = buildAssignments({
+    versionId: versionRow.id as string,
+    slotDefinitions,
+    blocks,
+    assetsById,
+  })
+
+  const readinessIssues = buildReadinessIssues({ slotDefinitions, slots })
+  if (readinessIssues.length > 0) {
+    return {
+      ok: true,
+      context,
+      payload: null,
+      issues: readinessIssues,
+    }
+  }
+
+  const site = siteResult.data as SiteRow
+  const slug = versionRow.slug as string
+  const canonicalUrl = `https://${site.domain}${siteConfig.articlesPathPrefix}/${slug}`
+
+  const payload: PublishedArticlePayload = {
+    schema_version: 1,
+    assembled_at: new Date().toISOString(),
+    version_id: versionRow.id as string,
+    draft_id: draftId,
+    version_number: versionRow.version_number as number,
+    version_status: versionRow.version_status as string,
+    is_preview_ready: true,
+    readiness_status: 'ready',
+    readiness_issues: [],
+    missing_required_slot_count: 0,
+    invalid_assignment_count: 0,
+    total_issue_count: 0,
+    article: {
+      title: versionRow.title as string,
+      slug,
+      excerpt: versionRow.excerpt as string | null,
+      seo_title: versionRow.seo_title as string | null,
+      seo_description: versionRow.seo_description as string | null,
+      seo_keywords: (versionRow.seo_keywords as string[] | null) ?? [],
+    },
+    layout: {
+      layout_key: layout.layout_key,
+      name: layout.name,
+      schema_version: layout.schema_version,
+      slot_order: resolveSlotOrder(layout, slotRows),
+    },
+    slot_definitions: slotDefinitions,
+    slots,
+    delivery: {
+      publish_job_id: `preview:${versionRow.id as string}`,
+      published_at: versionRow.created_at as string,
+      canonical_url: canonicalUrl,
+      publish_mode: 'preview',
+    },
+    site: {
+      site_id: site.id,
+      site_slug: site.slug,
+      name: site.name,
+      domain: site.domain,
+      default_locale: site.default_locale,
+      target_locale: site.default_locale,
+    },
+  }
+
+  return {
+    ok: true,
+    context,
+    payload,
+    issues: [],
+  }
+}

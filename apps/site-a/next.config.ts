@@ -18,6 +18,17 @@ const nextConfig: NextConfig = {
     ]
   },
 
+  async rewrites() {
+    return [
+      // Some browsers still probe /favicon.ico directly even with metadata icons.
+      // Rewrite to the app icon to avoid noisy 404s during hard refresh.
+      {
+        source: '/favicon.ico',
+        destination: '/icon.svg'
+      }
+    ]
+  },
+
   // Strict mode for catching rendering issues early.
   reactStrictMode: true
 }
