@@ -157,6 +157,15 @@ export default async function DraftReviewPage({ params }: PageProps) {
             </div>
           </dl>
         </details>
+
+        <div className="dr-header__actions">
+          <Link
+            href={`/admin/article-versions/${data.versionId}/layout-assets`}
+            className="dr-header__layout-link"
+          >
+            Open Layout &amp; Assets
+          </Link>
+        </div>
       </div>
 
       {/* ── Draft review form (client component) ─────────────────────────── */}
@@ -318,6 +327,27 @@ const PAGE_STYLES = `
     color: #555;
     font-family: var(--shelly-font-mono, monospace);
     word-break: break-all;
+  }
+
+  .dr-header__actions {
+    margin-top: 0.4rem;
+  }
+
+  .dr-header__layout-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.35rem 0.7rem;
+    border-radius: 5px;
+    text-decoration: none;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border: 1px solid var(--shelly-color-accent, #0066cc);
+    color: var(--shelly-color-accent, #0066cc);
+    background: #fff;
+  }
+
+  .dr-header__layout-link:hover {
+    background: rgba(0, 102, 204, 0.06);
   }
 
   /* ── Error screen ────────────────────────────────────────────────────────── */

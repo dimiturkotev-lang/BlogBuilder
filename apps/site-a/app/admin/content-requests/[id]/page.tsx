@@ -467,8 +467,16 @@ function Gpt2Card({
         <Link href={reviewHref} className="detail-proofread-link">
           Review draft в†’
         </Link>
+        {latestVersion && (
+          <Link
+            href={`/admin/article-versions/${latestVersion.id}/layout-assets`}
+            className="detail-action-btn"
+          >
+            Layout &amp; Assets
+          </Link>
+        )}
         <p className="detail-action-row__hint">
-          Review and edit the headline, slug, SEO fields, body blocks, and notes.
+          Review draft content, then assign layout and slot assets before preview.
         </p>
       </div>
 

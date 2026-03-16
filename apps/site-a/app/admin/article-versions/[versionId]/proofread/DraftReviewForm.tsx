@@ -469,6 +469,13 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
             {isPending ? 'Saving…' : 'Save editorial changes'}
           </button>
 
+          <a
+            href={`/admin/article-versions/${data.versionId}/layout-assets`}
+            className="pf-btn pf-btn--ghost"
+          >
+            Layout &amp; Assets
+          </a>
+
           {/*
            * APPROVAL ACTION ATTACHMENT POINT (Phase 6 next step):
            * Add a "Request Approval" button here that calls a
@@ -494,7 +501,7 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
               Approval — request editorial sign-off (sets version to{' '}
               <code>pending_approval</code>)
             </li>
-            <li>Layout assignment — assign a rendering layout template to this version</li>
+            <li>Layout and assets — assign layout plus slot image assets</li>
             {/*
              * PREVIEW ATTACHMENT POINT (Phase 6 / Phase 7):
              * Add a "Preview" link here that uses `packages/rendering` to assemble
