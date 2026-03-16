@@ -174,6 +174,9 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
             <button type="submit" className="au-btn au-btn--primary" disabled={isPending}>
               {isPending ? 'Uploading...' : 'Upload image'}
             </button>
+            <Link href="/admin/assets" className="au-btn au-btn--ghost">
+              Open asset library
+            </Link>
             <Link href="/admin/content-requests" className="au-btn au-btn--ghost">
               Back to content requests
             </Link>
@@ -213,6 +216,10 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
                 <img src={uploadedAsset.publicUrl} alt={uploadedAsset.altText ?? uploadedAsset.fileName} className="au-preview" />
               </div>
             )}
+
+            <p>
+              <Link href="/admin/assets" className="au-link">Open Asset Library to verify this upload</Link>
+            </p>
 
             <p>
               <Link href="/admin/content-requests" className="au-link">Continue to Layout and Assets assignment</Link>

@@ -39,6 +39,11 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             </Link>
           </li>
           <li>
+            <Link href="/admin/assets" className="admin-nav__link">
+              Asset Library
+            </Link>
+          </li>
+          <li>
             <Link href="/admin/assets/upload" className="admin-nav__link">
               Upload Assets
             </Link>

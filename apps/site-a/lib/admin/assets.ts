@@ -52,6 +52,37 @@ interface SiteContext {
   slug: string
 }
 
+interface SiteLookupRow {
+  id: string
+  slug: string
+  name: string | null
+}
+
+export interface AssetLibraryItem {
+  id: string
+  fileName: string
+  assetType: string
+  assetStatus: string
+  mimeType: string | null
+  altText: string | null
+  caption: string | null
+  attribution: string | null
+  storageBucket: string
+  storagePath: string
+  fileSizeBytes: number | null
+  widthPx: number | null
+  heightPx: number | null
+  createdAt: string
+  updatedAt: string
+  siteLabel: string | null
+  siteSlug: string | null
+  publicUrl: string | null
+}
+
+export type FetchAssetLibraryResult =
+  | { ok: true; assets: AssetLibraryItem[] }
+  | { ok: false; error: string }
+
 function asPositiveInt(value: number | null | undefined): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
   const next = Math.round(value)
@@ -62,6 +93,25 @@ function asNonNegativeInt(value: number | null | undefined): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
   const next = Math.round(value)
   return next >= 0 ? next : null
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+function siteSlugFromMetadata(metadata: unknown): string | null {
+  const obj = asObject(metadata)
+  if (!obj) return null
+  const slug = typeof obj.site_slug === 'string' ? obj.site_slug.trim() : ''
+  return slug || null
+}
+
+function siteIdFromMetadata(metadata: unknown): string | null {
+  const obj = asObject(metadata)
+  if (!obj) return null
+  const id = typeof obj.site_id === 'string' ? obj.site_id.trim() : ''
+  return id || null
 }
 
 function makeClient() {
@@ -235,4 +285,98 @@ export async function createAssetFromStorageRecord(params: {
       updated_at: data.updated_at as string,
     },
   }
+}
+
+/**
+ * Read-side helper for the central admin asset library page.
+ * Queries the assets table once, then enriches rows with site labels and public URLs.
+ */
+export async function fetchAssetLibrary(): Promise<FetchAssetLibraryResult> {
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.' }
+  }
+
+  // Central asset-library query used by /admin/assets.
+  const { data: assetRows, error: assetError } = await supabase
+    .from('assets')
+    .select(`
+      id,
+      asset_type,
+      asset_status,
+      file_name,
+      mime_type,
+      alt_text,
+      caption,
+      attribution,
+      storage_bucket,
+      storage_path,
+      file_size_bytes,
+      width_px,
+      height_px,
+      metadata,
+      created_at,
+      updated_at
+    `)
+    .order('created_at', { ascending: false })
+    .limit(500)
+
+  if (assetError) {
+    return { ok: false, error: `Failed to load assets: ${assetError.message}` }
+  }
+
+  const { data: siteRows, error: sitesError } = await supabase
+    .from('sites')
+    .select('id, slug, name')
+
+  if (sitesError) {
+    return { ok: false, error: `Failed to load site metadata: ${sitesError.message}` }
+  }
+
+  const sitesById = new Map<string, SiteLookupRow>()
+  const sitesBySlug = new Map<string, SiteLookupRow>()
+  for (const row of (siteRows ?? []) as SiteLookupRow[]) {
+    sitesById.set(row.id, row)
+    sitesBySlug.set(row.slug, row)
+  }
+
+  const assets: AssetLibraryItem[] = (assetRows ?? []).map((row) => {
+    const metadata = row.metadata as Record<string, unknown> | null
+    const siteId = siteIdFromMetadata(metadata)
+    const siteSlug = siteSlugFromMetadata(metadata)
+
+    const siteById = siteId ? sitesById.get(siteId) ?? null : null
+    const siteBySlug = siteSlug ? sitesBySlug.get(siteSlug) ?? null : null
+    const site = siteById ?? siteBySlug
+
+    const siteLabel = site?.name ?? site?.slug ?? siteSlug ?? siteId ?? null
+
+    const publicUrl =
+      row.storage_bucket && row.storage_path
+        ? (supabase.storage.from(row.storage_bucket as string).getPublicUrl(row.storage_path as string).data.publicUrl ?? null)
+        : null
+
+    return {
+      id: row.id as string,
+      fileName: row.file_name as string,
+      assetType: row.asset_type as string,
+      assetStatus: row.asset_status as string,
+      mimeType: row.mime_type as string | null,
+      altText: row.alt_text as string | null,
+      caption: row.caption as string | null,
+      attribution: row.attribution as string | null,
+      storageBucket: row.storage_bucket as string,
+      storagePath: row.storage_path as string,
+      fileSizeBytes: row.file_size_bytes as number | null,
+      widthPx: row.width_px as number | null,
+      heightPx: row.height_px as number | null,
+      createdAt: row.created_at as string,
+      updatedAt: row.updated_at as string,
+      siteLabel,
+      siteSlug: site?.slug ?? siteSlug,
+      publicUrl,
+    }
+  })
+
+  return { ok: true, assets }
 }
