@@ -10,108 +10,99 @@
  * `saveProofreadEdits` server action via `useTransition` on submit.
  *
  * SECTION STRUCTURE:
- *   § A  Article Metadata  — title, slug, excerpt
- *   § B  SEO               — seo_title, seo_description, seo_keywords
- *   § C  Structured Body   — read-only block preview + JSON textarea fallback
- *   § D  Editorial Notes   — version_notes
- *   § E  Save / Status     — save button, save feedback, next-step hints
+ *   § A  Readable Draft Review        — full rendered article body (primary)
+ *   § B  Article Metadata             — title, slug, excerpt
+ *   § C  SEO                          — seo_title, seo_description, seo_keywords
+ *   § D  Structured Body JSON Controls — secondary internal fallback editor
+ *   § E  Editorial Notes              — version_notes
+ *   § F  Save / Status                — save button, feedback, next-step hints
  *
- * BODY_STRUCTURED APPROACH (MVP):
- *   We render a human-readable block-by-block preview (§ C preview panel) so
- *   the editor can read the content without decoding raw JSON. Below it, a
- *   clearly isolated JSON textarea ("Internal: direct JSON edit") allows the
- *   editor to patch the structured body when needed. Leave it blank to keep the
- *   existing body unchanged on save.
+ * BODY_STRUCTURED APPROACH:
+ *   The editor now reads a full draft article rendered via shared block
+ *   components from @shelly/rendering. The JSON editor remains available as a
+ *   secondary internal fallback for emergency patching only.
  *
  * EXTENSION POINTS:
  *   - § E: attach an "Request Approval" button here once the approval action
  *     (`requestApproval`) is wired in app/admin/actions/request-approval.ts.
- *   - § C: replace the JSON textarea with a proper block editor component when
+ *   - § D: replace the JSON textarea with a proper block editor component when
  *     that editor is built (Phase 7+). Keep the preview panel as context.
- *   - The preview link placeholder in § E will use the shared rendering package
+ *   - The preview link placeholder in § F will use the shared rendering package
  *     (`packages/rendering`) to generate a preview URL. Do not duplicate
  *     rendering logic here.
  */
 
 import { useState, useTransition } from 'react'
+import { BlockRenderer } from '@shelly/rendering'
 import type { ProofreadVersionData } from '@/lib/admin/version-proofread'
 import { saveProofreadEdits } from '@/app/admin/actions/save-proofread'
 import type { SaveProofreadResult } from '@/app/admin/actions/save-proofread'
+import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
 
-// ─── Block preview helpers ────────────────────────────────────────────────────
+// ─── Sub-component: readable draft surface ───────────────────────────────────
 
-/**
- * A single parsed content block from body_structured.
- * Minimal shape — only fields we render in the preview panel.
- */
-interface BodyBlock {
-  type?: string
-  heading?: string
-  paragraphs?: string[]
-  bullet_points?: string[]
-  [key: string]: unknown
-}
+function ReadableDraftSurface({
+  title,
+  excerpt,
+  bodyStructured,
+  lastSavedLabel,
+}: {
+  title: string
+  excerpt: string
+  bodyStructured: unknown
+  lastSavedLabel: string
+}) {
+  // Adapt stored body_structured into canonical shared renderer blocks.
+  const blocks = adaptBodyStructuredToRenderableBlocks(bodyStructured)
 
-/** Extract an array of blocks from the raw body_structured value. */
-function extractBlocks(raw: unknown): BodyBlock[] | null {
-  if (!raw || typeof raw !== 'object') return null
-  if (Array.isArray(raw)) return raw as BodyBlock[]
-  const obj = raw as Record<string, unknown>
-  if (Array.isArray(obj.sections)) return obj.sections as BodyBlock[]
-  if (Array.isArray(obj.blocks)) return obj.blocks as BodyBlock[]
-  return null
-}
-
-// ─── Sub-component: block preview panel ──────────────────────────────────────
-
-function BodyBlockPreview({ bodyStructured }: { bodyStructured: unknown }) {
-  const blocks = extractBlocks(bodyStructured)
-
-  if (!blocks) {
+  if (blocks.length === 0) {
     return (
       <p className="pf-body-preview__empty">
-        Body structure could not be parsed for preview. Use the JSON editor below.
+        Draft body could not be adapted for rendering. Use the JSON editor below.
       </p>
     )
   }
 
-  if (blocks.length === 0) {
-    return <p className="pf-body-preview__empty">No blocks found in body_structured.</p>
-  }
+  const typeCounts = blocks.reduce<Record<string, number>>((acc, block) => {
+    acc[block.type] = (acc[block.type] ?? 0) + 1
+    return acc
+  }, {})
 
   return (
-    <div className="pf-body-preview__blocks">
-      {blocks.map((block, idx) => (
-        <div key={idx} className="pf-body-block">
-          <div className="pf-body-block__header">
-            <span className="pf-body-block__index">Block {idx + 1}</span>
-            {block.type && (
-              <span className="pf-body-block__type">{block.type}</span>
-            )}
-          </div>
-
-          {block.heading && (
-            <p className="pf-body-block__heading">{block.heading}</p>
+    <>
+      <article className="shelly-article shelly-article--standard pf-readable-draft" aria-label="Rendered draft preview">
+        <header className="shelly-article__header">
+          <p className="pf-readable-draft__saved" aria-live="polite">
+            Last saved: {lastSavedLabel}
+          </p>
+          <h1 className="shelly-article__title">{title}</h1>
+          {excerpt.trim() && (
+            <p className="shelly-article__excerpt">{excerpt}</p>
           )}
+        </header>
 
-          {Array.isArray(block.paragraphs) && block.paragraphs.length > 0 && (
-            <div className="pf-body-block__paragraphs">
-              {(block.paragraphs as string[]).map((p, pi) => (
-                <p key={pi} className="pf-body-block__para">{p}</p>
-              ))}
-            </div>
-          )}
-
-          {Array.isArray(block.bullet_points) && block.bullet_points.length > 0 && (
-            <ul className="pf-body-block__bullets">
-              {(block.bullet_points as string[]).map((b, bi) => (
-                <li key={bi}>{b}</li>
-              ))}
-            </ul>
-          )}
+        <div className="shelly-article__body pf-readable-draft__body">
+          {/* Shared rendering invocation: block components come from @shelly/rendering. */}
+          {blocks.map((block) => (
+            <BlockRenderer key={block.id} block={block} />
+          ))}
         </div>
-      ))}
-    </div>
+      </article>
+
+      <details className="pf-body-debug">
+        <summary className="pf-body-debug__summary">Debug: block inventory</summary>
+        <div className="pf-body-debug__content">
+          <p className="pf-body-debug__line">
+            Rendered blocks: <strong>{blocks.length}</strong>
+          </p>
+          <p className="pf-body-debug__line">
+            {Object.entries(typeCounts)
+              .map(([type, count]) => `${type}: ${count}`)
+              .join(' · ')}
+          </p>
+        </div>
+      </details>
+    </>
   )
 }
 
@@ -119,6 +110,20 @@ function BodyBlockPreview({ bodyStructured }: { bodyStructured: unknown }) {
 
 interface ProofreadFormProps {
   data: ProofreadVersionData
+}
+
+function formatSavedAtLabel(iso: string | null): string {
+  if (!iso) return 'unknown'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return 'unknown'
+
+  return date.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
@@ -142,6 +147,9 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
   // ── Action state ───────────────────────────────────────────────────────────
   const [isPending, startTransition] = useTransition()
   const [saveResult, setSaveResult] = useState<SaveProofreadResult | null>(null)
+  const [lastSavedAtIso, setLastSavedAtIso] = useState<string | null>(
+    data.updatedAt ?? data.createdAt,
+  )
 
   // ── Submit ─────────────────────────────────────────────────────────────────
   function handleSubmit(e: React.FormEvent) {
@@ -161,6 +169,10 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
         bodyStructuredJson: showJsonEditor ? bodyJson : '',
       })
       setSaveResult(result)
+      if (result.ok) {
+        // Save succeeded server-side, so we reflect recency immediately in the UI.
+        setLastSavedAtIso(new Date().toISOString())
+      }
 
       // On success: pre-fill the JSON editor with the saved body so subsequent
       // edits are based on the last saved state.
@@ -184,9 +196,29 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
   return (
     <form onSubmit={handleSubmit} className="pf-form" noValidate>
 
-      {/* ══ § A: ARTICLE METADATA ═══════════════════════════════════════════ */}
-      <section className="pf-section">
-        <h2 className="pf-section__heading">§ A — Article Metadata</h2>
+      {/*
+       * Readable draft is intentionally first so editors review the full
+       * article flow before changing metadata and SEO fields.
+       */}
+      <section className="pf-section pf-section--primary">
+        <h2 className="pf-section__heading">§ A — Readable Draft Review</h2>
+        <p className="pf-section__desc">
+          Primary editorial surface rendered from stored <code>body_structured</code>.
+        </p>
+
+        <div className="pf-body-preview">
+          <ReadableDraftSurface
+            title={title}
+            excerpt={excerpt}
+            bodyStructured={data.bodyStructured}
+            lastSavedLabel={formatSavedAtLabel(lastSavedAtIso)}
+          />
+        </div>
+      </section>
+
+      {/* ══ § B: ARTICLE METADATA ═══════════════════════════════════════════ */}
+      <section className="pf-section pf-section--secondary">
+        <h2 className="pf-section__heading">§ B — Article Metadata</h2>
 
         <div className="pf-field">
           <label className="pf-label" htmlFor="pf-title">Headline / Title</label>
@@ -237,9 +269,9 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
         </div>
       </section>
 
-      {/* ══ § B: SEO ════════════════════════════════════════════════════════ */}
-      <section className="pf-section">
-        <h2 className="pf-section__heading">§ B — SEO</h2>
+      {/* ══ § C: SEO ════════════════════════════════════════════════════════ */}
+      <section className="pf-section pf-section--secondary">
+        <h2 className="pf-section__heading">§ C — SEO</h2>
 
         <div className="pf-field">
           <label className="pf-label" htmlFor="pf-seo-title">SEO Title</label>
@@ -292,18 +324,13 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
         </div>
       </section>
 
-      {/* ══ § C: STRUCTURED BODY REVIEW ═════════════════════════════════════ */}
-      <section className="pf-section">
-        <h2 className="pf-section__heading">§ C — Structured Body Review</h2>
+      {/* ══ § D: STRUCTURED BODY JSON CONTROLS ══════════════════════════════ */}
+      <section className="pf-section pf-section--secondary">
+        <h2 className="pf-section__heading">§ D — Structured Body JSON Controls</h2>
         <p className="pf-section__desc">
-          Read-only block preview derived from <code>body_structured</code>.
-          Use the JSON editor below only when direct edits are needed.
+          Keep this for internal patching only. The rendered draft above is the
+          primary review surface.
         </p>
-
-        {/* ── Read-only block preview ─────────────────────────────────────── */}
-        <div className="pf-body-preview">
-          <BodyBlockPreview bodyStructured={data.bodyStructured} />
-        </div>
 
         {/* ── JSON editor (isolated — temporary internal fallback) ─────────── */}
         <div className="pf-json-editor-zone">
@@ -368,9 +395,9 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
         </div>
       </section>
 
-      {/* ══ § D: EDITORIAL NOTES ════════════════════════════════════════════ */}
+      {/* ══ § E: EDITORIAL NOTES ════════════════════════════════════════════ */}
       <section className="pf-section">
-        <h2 className="pf-section__heading">§ D — Editorial Notes</h2>
+        <h2 className="pf-section__heading">§ E — Editorial Notes</h2>
 
         <div className="pf-field">
           <label className="pf-label" htmlFor="pf-notes">Version Notes</label>
@@ -388,9 +415,9 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
         </div>
       </section>
 
-      {/* ══ § E: SAVE / STATUS ══════════════════════════════════════════════ */}
+      {/* ══ § F: SAVE / STATUS ══════════════════════════════════════════════ */}
       <section className="pf-section pf-section--actions">
-        <h2 className="pf-section__heading">§ E — Save &amp; Status</h2>
+        <h2 className="pf-section__heading">§ F — Save &amp; Status</h2>
 
         {/* Save feedback */}
         {saveResult && (
@@ -471,6 +498,15 @@ const STYLES = `
     flex-direction: column;
     gap: 1rem;
   }
+  .pf-section--primary {
+    padding-top: 0;
+  }
+  .pf-section--secondary {
+    background: #fcfcfc;
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+    border-radius: 6px;
+  }
   .pf-section:last-child { border-bottom: none; }
   .pf-section--actions   { border-bottom: none; }
 
@@ -543,10 +579,10 @@ const STYLES = `
 
   /* ── Body block preview ─────────────────────────────────────────────── */
   .pf-body-preview {
-    padding: 1rem;
-    background: var(--shelly-color-surface, #f5f5f5);
+    padding: 1.2rem;
+    background: #fff;
     border-radius: 6px;
-    max-height: 480px;
+    max-height: 68vh;
     overflow-y: auto;
     border: 1px solid var(--shelly-color-border, #e0e0e0);
   }
@@ -556,62 +592,41 @@ const STYLES = `
     color: #aaa;
     font-style: italic;
   }
-  .pf-body-preview__blocks { display: flex; flex-direction: column; gap: 1rem; }
-
-  .pf-body-block {
-    padding: 0.75rem 0.9rem;
-    background: #fff;
-    border-radius: 5px;
-    border: 1px solid #e8e8e8;
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
+  .pf-readable-draft {
+    margin: 0;
+    max-width: 760px;
   }
-  .pf-body-block__header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .pf-body-block__index {
-    font-size: 0.68rem;
-    font-weight: 700;
+  .pf-readable-draft__saved {
+    margin: 0 0 0.4rem;
+    font-size: 0.72rem;
+    color: #7a7a7a;
     text-transform: uppercase;
-    color: #bbb;
     letter-spacing: 0.04em;
-  }
-  .pf-body-block__type {
-    font-size: 0.7rem;
-    font-weight: 600;
-    padding: 0.1rem 0.4rem;
-    border-radius: 3px;
-    background: #e3f2fd;
-    color: #1565c0;
-    font-family: var(--shelly-font-mono, monospace);
-  }
-  .pf-body-block__heading {
-    margin: 0;
-    font-size: 0.95rem;
     font-weight: 700;
-    color: var(--shelly-color-primary, #1a1a2e);
   }
-  .pf-body-block__paragraphs { display: flex; flex-direction: column; gap: 0.4rem; }
-  .pf-body-block__para {
-    margin: 0;
-    font-size: 0.85rem;
-    line-height: 1.6;
-    color: var(--shelly-color-text, #2d2d2d);
+  .pf-readable-draft__body {
+    border-top: 1px solid #ededed;
+    padding-top: 1rem;
   }
-  .pf-body-block__bullets {
-    margin: 0;
-    padding-left: 1.25rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
+  .pf-body-debug {
+    margin-top: 1rem;
+    border-top: 1px dashed #ddd;
+    padding-top: 0.8rem;
   }
-  .pf-body-block__bullets li {
-    font-size: 0.82rem;
-    color: #444;
+  .pf-body-debug__summary {
+    cursor: pointer;
+    font-size: 0.72rem;
+    color: #777;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: 700;
   }
+  .pf-body-debug__content {
+    margin-top: 0.5rem;
+    font-size: 0.78rem;
+    color: #777;
+  }
+  .pf-body-debug__line { margin: 0 0 0.3rem; }
 
   /* ── JSON editor zone ────────────────────────────────────────────────── */
   .pf-json-editor-zone {

@@ -40,79 +40,49 @@
  */
 
 import { useState, useTransition } from 'react'
+import { BlockRenderer } from '@shelly/rendering'
 import type { DraftReviewData } from '@/lib/admin/draft-review'
 import { saveProofreadEdits } from '@/app/admin/actions/save-proofread'
 import type { SaveProofreadResult } from '@/app/admin/actions/save-proofread'
+import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
 
-// ─── Block preview helpers ────────────────────────────────────────────────────
+// ─── Readable draft surface ──────────────────────────────────────────────────
 
-interface BodyBlock {
-  type?: string
-  heading?: string
-  paragraphs?: string[]
-  bullet_points?: string[]
-  [key: string]: unknown
-}
+function ReadableDraftSurface({
+  title,
+  excerpt,
+  bodyStructured,
+}: {
+  title: string
+  excerpt: string
+  bodyStructured: unknown
+}) {
+  // Adapt stored body_structured into canonical blocks consumed by shared rendering.
+  const blocks = adaptBodyStructuredToRenderableBlocks(bodyStructured)
 
-function extractBlocks(raw: unknown): BodyBlock[] | null {
-  if (!raw || typeof raw !== 'object') return null
-  if (Array.isArray(raw)) return raw as BodyBlock[]
-  const obj = raw as Record<string, unknown>
-  if (Array.isArray(obj.sections)) return obj.sections as BodyBlock[]
-  if (Array.isArray(obj.blocks)) return obj.blocks as BodyBlock[]
-  return null
-}
-
-// ─── Block preview panel ──────────────────────────────────────────────────────
-
-function BodyBlockPreview({ bodyStructured }: { bodyStructured: unknown }) {
-  const blocks = extractBlocks(bodyStructured)
-
-  if (!blocks) {
+  if (blocks.length === 0) {
     return (
       <p className="pf-body-preview__empty">
-        Body structure could not be parsed for preview. Use the JSON editor below.
+        Draft body could not be adapted for rendering. Use the JSON editor below.
       </p>
     )
   }
 
-  if (blocks.length === 0) {
-    return <p className="pf-body-preview__empty">No blocks found in body_structured.</p>
-  }
-
   return (
-    <div className="pf-body-preview__blocks">
-      {blocks.map((block, idx) => (
-        <div key={idx} className="pf-body-block">
-          <div className="pf-body-block__header">
-            <span className="pf-body-block__index">Block {idx + 1}</span>
-            {block.type && (
-              <span className="pf-body-block__type">{block.type}</span>
-            )}
-          </div>
-
-          {block.heading && (
-            <p className="pf-body-block__heading">{block.heading}</p>
-          )}
-
-          {Array.isArray(block.paragraphs) && block.paragraphs.length > 0 && (
-            <div className="pf-body-block__paragraphs">
-              {(block.paragraphs as string[]).map((p, pi) => (
-                <p key={pi} className="pf-body-block__para">{p}</p>
-              ))}
-            </div>
-          )}
-
-          {Array.isArray(block.bullet_points) && block.bullet_points.length > 0 && (
-            <ul className="pf-body-block__bullets">
-              {(block.bullet_points as string[]).map((b, bi) => (
-                <li key={bi}>{b}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ))}
-    </div>
+    <article className="shelly-article shelly-article--standard pf-readable-draft" aria-label="Rendered draft preview">
+      <header className="shelly-article__header">
+        <h1 className="shelly-article__title">{title}</h1>
+        {excerpt.trim() && (
+          <p className="shelly-article__excerpt">{excerpt}</p>
+        )}
+      </header>
+      <div className="shelly-article__body pf-readable-draft__body">
+        {/* Invoke shared renderer block components instead of app-local block inspector cards. */}
+        {blocks.map((block) => (
+          <BlockRenderer key={block.id} block={block} />
+        ))}
+      </div>
+    </article>
   )
 }
 
@@ -240,9 +210,25 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
   return (
     <form onSubmit={handleSubmit} className="pf-form" noValidate>
 
-      {/* ══ § A: ARTICLE METADATA ═══════════════════════════════════════════ */}
+      {/* ══ § A: READABLE DRAFT REVIEW ══════════════════════════════════════ */}
       <section className="pf-section">
-        <h2 className="pf-section__heading">§ A — Article Metadata</h2>
+        <h2 className="pf-section__heading">§ A — Readable Draft Review</h2>
+        <p className="pf-section__desc">
+          Primary editorial review surface rendered from stored <code>body_structured</code>.
+        </p>
+
+        <div className="pf-body-preview">
+          <ReadableDraftSurface
+            title={title}
+            excerpt={excerpt}
+            bodyStructured={data.bodyStructured}
+          />
+        </div>
+      </section>
+
+      {/* ══ § B: ARTICLE METADATA ═══════════════════════════════════════════ */}
+      <section className="pf-section">
+        <h2 className="pf-section__heading">§ B — Article Metadata</h2>
 
         <div className="pf-field">
           <label className="pf-label" htmlFor="drf-title">Headline / Title</label>
@@ -293,9 +279,9 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § B: SEO ════════════════════════════════════════════════════════ */}
+      {/* ══ § C: SEO ════════════════════════════════════════════════════════ */}
       <section className="pf-section">
-        <h2 className="pf-section__heading">§ B — SEO</h2>
+        <h2 className="pf-section__heading">§ C — SEO</h2>
 
         <div className="pf-field">
           <label className="pf-label" htmlFor="drf-seo-title">SEO Title</label>
@@ -348,11 +334,11 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § C: FEATURED IMAGE PLAN ════════════════════════════════════════
+      {/* ══ § D: FEATURED IMAGE PLAN ════════════════════════════════════════
           Read-only in Phase 6. Editing the image plan will be added in Phase 7+
           when the image workflow is formalised. */}
       <section className="pf-section">
-        <h2 className="pf-section__heading">§ C — Featured Image Plan</h2>
+        <h2 className="pf-section__heading">§ D — Featured Image Plan</h2>
         <p className="pf-section__desc">
           Read-only. GPT 2 image guidance — review before handing off to design.
           {/*
@@ -366,18 +352,12 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § D: STRUCTURED BODY REVIEW ═════════════════════════════════════ */}
+      {/* ══ § E: STRUCTURED BODY JSON CONTROLS ═════════════════════════════ */}
       <section className="pf-section">
-        <h2 className="pf-section__heading">§ D — Structured Body Review</h2>
+        <h2 className="pf-section__heading">§ E — Structured Body JSON Controls</h2>
         <p className="pf-section__desc">
-          Block-by-block preview derived from <code>body_structured</code>.
-          Use the JSON editor below only when direct corrections are needed.
+          Internal fallback only. The readable draft above is the primary review surface.
         </p>
-
-        {/* Read-only block preview */}
-        <div className="pf-body-preview">
-          <BodyBlockPreview bodyStructured={data.bodyStructured} />
-        </div>
 
         {/* Isolated JSON editor (temporary fallback — see PHASE 7 note) */}
         <div className="pf-json-editor-zone">
@@ -442,9 +422,9 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § E: EDITORIAL NOTES ════════════════════════════════════════════ */}
+      {/* ══ § F: EDITORIAL NOTES ════════════════════════════════════════════ */}
       <section className="pf-section">
-        <h2 className="pf-section__heading">§ E — Editorial Notes</h2>
+        <h2 className="pf-section__heading">§ F — Editorial Notes</h2>
 
         <div className="pf-field">
           <label className="pf-label" htmlFor="drf-notes">Version Notes</label>
@@ -462,9 +442,9 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § F: SAVE / STATUS ══════════════════════════════════════════════ */}
+      {/* ══ § G: SAVE / STATUS ══════════════════════════════════════════════ */}
       <section className="pf-section pf-section--actions">
-        <h2 className="pf-section__heading">§ F — Save &amp; Status</h2>
+        <h2 className="pf-section__heading">§ G — Save &amp; Status</h2>
 
         {/* Save feedback */}
         {saveResult && (
@@ -674,10 +654,10 @@ const STYLES = `
 
   /* ── Body block preview ─────────────────────────────────────────────── */
   .pf-body-preview {
-    padding: 1rem;
-    background: var(--shelly-color-surface, #f5f5f5);
+    padding: 1.2rem;
+    background: #fff;
     border-radius: 6px;
-    max-height: 520px;
+    max-height: 68vh;
     overflow-y: auto;
     border: 1px solid var(--shelly-color-border, #e0e0e0);
   }
@@ -687,59 +667,14 @@ const STYLES = `
     color: #aaa;
     font-style: italic;
   }
-  .pf-body-preview__blocks { display: flex; flex-direction: column; gap: 1rem; }
-
-  .pf-body-block {
-    padding: 0.75rem 0.9rem;
-    background: #fff;
-    border-radius: 5px;
-    border: 1px solid #e8e8e8;
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-  .pf-body-block__header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .pf-body-block__index {
-    font-size: 0.68rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    color: #bbb;
-    letter-spacing: 0.04em;
-  }
-  .pf-body-block__type {
-    font-size: 0.7rem;
-    font-weight: 600;
-    padding: 0.1rem 0.4rem;
-    border-radius: 3px;
-    background: #e3f2fd;
-    color: #1565c0;
-    font-family: var(--shelly-font-mono, monospace);
-  }
-  .pf-body-block__heading {
+  .pf-readable-draft {
     margin: 0;
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: var(--shelly-color-primary, #1a1a2e);
+    max-width: 760px;
   }
-  .pf-body-block__paragraphs { display: flex; flex-direction: column; gap: 0.4rem; }
-  .pf-body-block__para {
-    margin: 0;
-    font-size: 0.85rem;
-    line-height: 1.6;
-    color: var(--shelly-color-text, #2d2d2d);
+  .pf-readable-draft__body {
+    border-top: 1px solid #ededed;
+    padding-top: 1rem;
   }
-  .pf-body-block__bullets {
-    margin: 0;
-    padding-left: 1.25rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-  .pf-body-block__bullets li { font-size: 0.82rem; color: #444; }
 
   /* ── JSON editor zone ────────────────────────────────────────────────── */
   .pf-json-editor-zone {
