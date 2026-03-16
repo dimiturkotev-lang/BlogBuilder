@@ -130,7 +130,10 @@ export default async function AdminAssetsPage() {
 
                 {/* Phase 7 attachment point for future edit/delete actions per asset card. */}
                 <div className="asset-card__actions">
-                  <span>Editing and deletion controls will attach here.</span>
+                  <Link href={`/admin/assets/${asset.id}`} className="asset-card__action-link">
+                    Open details
+                  </Link>
+                  <span>Delete and replace controls will attach here later.</span>
                 </div>
               </article>
             ))}
@@ -270,6 +273,21 @@ const styles = `
     padding-top: 0.5rem;
     font-size: 0.79rem;
     color: #666;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .asset-card__action-link {
+    color: var(--shelly-color-accent, #0066cc);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.82rem;
+  }
+
+  .asset-card__action-link:hover {
+    text-decoration: underline;
   }
 
   .asset-library__empty,

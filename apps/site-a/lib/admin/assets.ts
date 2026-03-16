@@ -83,6 +83,66 @@ export type FetchAssetLibraryResult =
   | { ok: true; assets: AssetLibraryItem[] }
   | { ok: false; error: string }
 
+export interface AssetDetailItem {
+  id: string
+  fileName: string
+  assetType: string
+  assetStatus: string
+  mimeType: string | null
+  altText: string | null
+  caption: string | null
+  attribution: string | null
+  storageBucket: string
+  storagePath: string
+  fileSizeBytes: number | null
+  widthPx: number | null
+  heightPx: number | null
+  createdAt: string
+  updatedAt: string
+  siteId: string | null
+  siteSlug: string | null
+  siteLabel: string | null
+  publicUrl: string | null
+}
+
+export type FetchAssetDetailResult =
+  | { ok: true; asset: AssetDetailItem }
+  | { ok: false; error: string; reason: 'not-found' | 'db' | 'config' }
+
+export interface UpdateAssetMetadataInput {
+  assetId: string
+  fileName: string | null
+  altText: string | null
+  caption: string | null
+  siteId: string | null
+}
+
+export type UpdateAssetMetadataResult =
+  | { ok: true; asset: AssetDetailItem }
+  | { ok: false; error: string; reason: 'validation' | 'not-found' | 'db' | 'config' }
+
+export interface AssetUsageItem {
+  versionId: string
+  versionNumber: number
+  versionStatus: string
+  draftStatus: string | null
+  contentRequestId: string
+  contentRequestTitle: string
+  contentRequestStatus: string
+  siteLabel: string | null
+  siteTargetStatus: string | null
+  layoutId: string | null
+  layoutName: string | null
+  layoutKey: string | null
+  slotKey: string
+  slotName: string | null
+  assignedAt: string
+}
+
+export type FetchAssetUsageResult =
+  | { ok: true; usage: AssetUsageItem[] }
+  | { ok: false; error: string; reason: 'validation' | 'db' | 'config' }
+
 function asPositiveInt(value: number | null | undefined): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
   const next = Math.round(value)
@@ -112,6 +172,101 @@ function siteIdFromMetadata(metadata: unknown): string | null {
   if (!obj) return null
   const id = typeof obj.site_id === 'string' ? obj.site_id.trim() : ''
   return id || null
+}
+
+function toSiteMaps(siteRows: SiteLookupRow[]): {
+  byId: Map<string, SiteLookupRow>
+  bySlug: Map<string, SiteLookupRow>
+} {
+  const byId = new Map<string, SiteLookupRow>()
+  const bySlug = new Map<string, SiteLookupRow>()
+  for (const row of siteRows) {
+    byId.set(row.id, row)
+    bySlug.set(row.slug, row)
+  }
+  return { byId, bySlug }
+}
+
+function mapAssetDetailRow(params: {
+  row: Record<string, unknown>
+  sitesById: Map<string, SiteLookupRow>
+  sitesBySlug: Map<string, SiteLookupRow>
+  supabase: NonNullable<ReturnType<typeof makeClient>>
+}): AssetDetailItem {
+  const { row, sitesById, sitesBySlug, supabase } = params
+  const metadata = (row.metadata as Record<string, unknown> | null) ?? null
+
+  const metadataSiteId = siteIdFromMetadata(metadata)
+  const metadataSiteSlug = siteSlugFromMetadata(metadata)
+  const siteById = metadataSiteId ? sitesById.get(metadataSiteId) ?? null : null
+  const siteBySlug = metadataSiteSlug ? sitesBySlug.get(metadataSiteSlug) ?? null : null
+  const site = siteById ?? siteBySlug
+
+  const publicUrl =
+    row.storage_bucket && row.storage_path
+      ? (supabase.storage.from(row.storage_bucket as string).getPublicUrl(row.storage_path as string).data.publicUrl ?? null)
+      : null
+
+  return {
+    id: row.id as string,
+    fileName: row.file_name as string,
+    assetType: row.asset_type as string,
+    assetStatus: row.asset_status as string,
+    mimeType: row.mime_type as string | null,
+    altText: row.alt_text as string | null,
+    caption: row.caption as string | null,
+    attribution: row.attribution as string | null,
+    storageBucket: row.storage_bucket as string,
+    storagePath: row.storage_path as string,
+    fileSizeBytes: row.file_size_bytes as number | null,
+    widthPx: row.width_px as number | null,
+    heightPx: row.height_px as number | null,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+    siteId: site?.id ?? metadataSiteId,
+    siteSlug: site?.slug ?? metadataSiteSlug,
+    siteLabel: site?.name ?? site?.slug ?? metadataSiteSlug ?? metadataSiteId,
+    publicUrl,
+  }
+}
+
+function cleanOptionalText(value: string | null): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+function normalizeBlockRoot(bodyStructured: unknown): unknown[] {
+  if (Array.isArray(bodyStructured)) return bodyStructured
+  const root = asObject(bodyStructured)
+  if (!root) return []
+  if (Array.isArray(root.blocks)) return root.blocks
+  if (Array.isArray(root.sections)) return root.sections
+  return []
+}
+
+function extractAssetUsageSlotKeys(bodyStructured: unknown, assetId: string): string[] {
+  const blocks = normalizeBlockRoot(bodyStructured)
+  const slotKeys = new Set<string>()
+
+  for (const raw of blocks) {
+    const block = asObject(raw)
+    if (!block) continue
+    if (block.type !== 'image') continue
+
+    const data = asObject(block.data)
+    if (!data) continue
+
+    const assignedAssetId = typeof data.asset_id === 'string' ? data.asset_id.trim() : ''
+    if (!assignedAssetId || assignedAssetId !== assetId) continue
+
+    const slotKey = typeof block.slot === 'string' ? block.slot.trim() : ''
+    if (!slotKey) continue
+
+    slotKeys.add(slotKey)
+  }
+
+  return Array.from(slotKeys)
 }
 
 function makeClient() {
@@ -379,4 +534,405 @@ export async function fetchAssetLibrary(): Promise<FetchAssetLibraryResult> {
   })
 
   return { ok: true, assets }
+}
+
+/**
+ * Read-side helper for /admin/assets/[id].
+ * Loads one assets row plus site lookup context for an editable detail view.
+ */
+export async function fetchAssetDetail(assetId: string): Promise<FetchAssetDetailResult> {
+  const normalizedId = assetId.trim()
+  if (!normalizedId) return { ok: false, error: 'Missing asset ID.', reason: 'not-found' }
+
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.', reason: 'config' }
+  }
+
+  const [{ data: assetRow, error: assetError }, { data: siteRows, error: sitesError }] = await Promise.all([
+    supabase
+      .from('assets')
+      .select(`
+        id,
+        asset_type,
+        asset_status,
+        file_name,
+        mime_type,
+        alt_text,
+        caption,
+        attribution,
+        storage_bucket,
+        storage_path,
+        file_size_bytes,
+        width_px,
+        height_px,
+        metadata,
+        created_at,
+        updated_at
+      `)
+      .eq('id', normalizedId)
+      .single(),
+    supabase.from('sites').select('id, slug, name'),
+  ])
+
+  if (assetError) {
+    const isMissing = assetError.code === 'PGRST116'
+    return {
+      ok: false,
+      error: isMissing ? 'Asset not found.' : `Failed to load asset: ${assetError.message}`,
+      reason: isMissing ? 'not-found' : 'db',
+    }
+  }
+
+  if (!assetRow) {
+    return { ok: false, error: 'Asset not found.', reason: 'not-found' }
+  }
+
+  if (sitesError) {
+    return { ok: false, error: `Failed to load site metadata: ${sitesError.message}`, reason: 'db' }
+  }
+
+  const { byId, bySlug } = toSiteMaps((siteRows ?? []) as SiteLookupRow[])
+
+  return {
+    ok: true,
+    asset: mapAssetDetailRow({
+      row: assetRow as Record<string, unknown>,
+      sitesById: byId,
+      sitesBySlug: bySlug,
+      supabase,
+    }),
+  }
+}
+
+/**
+ * Writes editable MVP metadata fields on an existing assets row.
+ */
+export async function updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<UpdateAssetMetadataResult> {
+  const normalizedAssetId = input.assetId.trim()
+  if (!normalizedAssetId) {
+    return { ok: false, error: 'Missing asset ID.', reason: 'validation' }
+  }
+
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.', reason: 'config' }
+  }
+
+  const [{ data: existingRow, error: existingError }, { data: siteRows, error: sitesError }] = await Promise.all([
+    supabase
+      .from('assets')
+      .select(`
+        id,
+        asset_type,
+        asset_status,
+        file_name,
+        mime_type,
+        alt_text,
+        caption,
+        attribution,
+        storage_bucket,
+        storage_path,
+        file_size_bytes,
+        width_px,
+        height_px,
+        metadata,
+        created_at,
+        updated_at
+      `)
+      .eq('id', normalizedAssetId)
+      .single(),
+    supabase.from('sites').select('id, slug, name'),
+  ])
+
+  if (existingError) {
+    const isMissing = existingError.code === 'PGRST116'
+    return {
+      ok: false,
+      error: isMissing ? 'Asset not found.' : `Failed to load asset for update: ${existingError.message}`,
+      reason: isMissing ? 'not-found' : 'db',
+    }
+  }
+
+  if (!existingRow) {
+    return { ok: false, error: 'Asset not found.', reason: 'not-found' }
+  }
+
+  if (sitesError) {
+    return { ok: false, error: `Failed to load site metadata: ${sitesError.message}`, reason: 'db' }
+  }
+
+  const sites = (siteRows ?? []) as SiteLookupRow[]
+  const { byId, bySlug } = toSiteMaps(sites)
+
+  const nextSiteId = cleanOptionalText(input.siteId)
+  const selectedSite = nextSiteId ? byId.get(nextSiteId) ?? null : null
+  if (nextSiteId && !selectedSite) {
+    return { ok: false, error: 'Selected site association is invalid.', reason: 'validation' }
+  }
+
+  const metadata = {
+    ...(asObject(existingRow.metadata) ?? {}),
+  }
+  if (selectedSite) {
+    metadata.site_id = selectedSite.id
+    metadata.site_slug = selectedSite.slug
+  } else {
+    delete metadata.site_id
+    delete metadata.site_slug
+  }
+
+  // Persist editable metadata fields in the canonical assets row.
+  const { data: updatedRow, error: updateError } = await supabase
+    .from('assets')
+    .update({
+      file_name: cleanOptionalText(input.fileName) ?? (existingRow.file_name as string),
+      alt_text: cleanOptionalText(input.altText),
+      caption: cleanOptionalText(input.caption),
+      metadata,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', normalizedAssetId)
+    .select(`
+      id,
+      asset_type,
+      asset_status,
+      file_name,
+      mime_type,
+      alt_text,
+      caption,
+      attribution,
+      storage_bucket,
+      storage_path,
+      file_size_bytes,
+      width_px,
+      height_px,
+      metadata,
+      created_at,
+      updated_at
+    `)
+    .single()
+
+  if (updateError || !updatedRow) {
+    return {
+      ok: false,
+      error: `Failed to save asset metadata: ${updateError?.message ?? 'Unknown error.'}`,
+      reason: 'db',
+    }
+  }
+
+  return {
+    ok: true,
+    asset: mapAssetDetailRow({
+      row: updatedRow as Record<string, unknown>,
+      sitesById: byId,
+      sitesBySlug: bySlug,
+      supabase,
+    }),
+  }
+}
+
+/**
+ * Read-side helper for /admin/assets/[id] usage visibility.
+ * Source of truth: asset assignments are read from article_versions.body_structured
+ * image blocks where block.data.asset_id references the asset ID.
+ */
+export async function fetchAssetUsage(assetId: string): Promise<FetchAssetUsageResult> {
+  const normalizedAssetId = assetId.trim()
+  if (!normalizedAssetId) {
+    return { ok: false, error: 'Missing asset ID.', reason: 'validation' }
+  }
+
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.', reason: 'config' }
+  }
+
+  // Usage query starts here: load versions with body_structured for slot-asset parsing.
+  const { data: versionRows, error: versionError } = await supabase
+    .from('article_versions')
+    .select(`
+      id,
+      article_draft_id,
+      version_number,
+      version_status,
+      title,
+      body_structured,
+      layout_id,
+      layout_key_snap,
+      created_at
+    `)
+    .order('created_at', { ascending: false })
+    .limit(1000)
+
+  if (versionError) {
+    return { ok: false, error: `Failed to load version usage data: ${versionError.message}`, reason: 'db' }
+  }
+
+  const usageCandidates = (versionRows ?? [])
+    .map((row) => ({
+      versionId: row.id as string,
+      draftId: row.article_draft_id as string,
+      versionNumber: row.version_number as number,
+      versionStatus: row.version_status as string,
+      layoutId: row.layout_id as string | null,
+      layoutKeySnap: row.layout_key_snap as string | null,
+      assignedAt: row.created_at as string,
+      slotKeys: extractAssetUsageSlotKeys(row.body_structured, normalizedAssetId),
+    }))
+    .filter((row) => row.slotKeys.length > 0)
+
+  if (usageCandidates.length === 0) {
+    return { ok: true, usage: [] }
+  }
+
+  const draftIds = Array.from(new Set(usageCandidates.map((row) => row.draftId)))
+  const layoutIds = Array.from(new Set(usageCandidates.map((row) => row.layoutId).filter((id): id is string => Boolean(id))))
+
+  const [{ data: draftRows, error: draftError }, { data: layoutRows, error: layoutError }] = await Promise.all([
+    supabase
+      .from('article_drafts')
+      .select('id, content_request_id, draft_status')
+      .in('id', draftIds),
+    layoutIds.length > 0
+      ? supabase.from('layouts').select('id, name, layout_key').in('id', layoutIds)
+      : Promise.resolve({ data: [], error: null }),
+  ])
+
+  if (draftError) {
+    return { ok: false, error: `Failed to load draft usage context: ${draftError.message}`, reason: 'db' }
+  }
+
+  if (layoutError) {
+    return { ok: false, error: `Failed to load layout usage context: ${layoutError.message}`, reason: 'db' }
+  }
+
+  const draftsById = new Map<string, { contentRequestId: string; draftStatus: string | null }>()
+  const contentRequestIds = new Set<string>()
+  for (const row of draftRows ?? []) {
+    const contentRequestId = row.content_request_id as string
+    draftsById.set(row.id as string, {
+      contentRequestId,
+      draftStatus: row.draft_status as string | null,
+    })
+    contentRequestIds.add(contentRequestId)
+  }
+
+  const contentRequestIdList = Array.from(contentRequestIds)
+
+  const [requestsResult, targetsResult, slotsResult] = await Promise.all([
+    supabase
+      .from('content_requests')
+      .select('id, title, status')
+      .in('id', contentRequestIdList),
+    supabase
+      .from('content_request_targets')
+      .select('content_request_id, target_status, sites ( name, slug )')
+      .in('content_request_id', contentRequestIdList),
+    layoutIds.length > 0
+      ? supabase
+        .from('layout_slots')
+        .select('layout_id, slot_key, slot_name')
+        .in('layout_id', layoutIds)
+      : Promise.resolve({ data: [], error: null }),
+  ])
+
+  if (requestsResult.error) {
+    return { ok: false, error: `Failed to load request usage context: ${requestsResult.error.message}`, reason: 'db' }
+  }
+
+  if (targetsResult.error) {
+    return { ok: false, error: `Failed to load request target context: ${targetsResult.error.message}`, reason: 'db' }
+  }
+
+  if (slotsResult.error) {
+    return { ok: false, error: `Failed to load slot usage context: ${slotsResult.error.message}`, reason: 'db' }
+  }
+
+  const requestsById = new Map<string, { title: string; status: string }>()
+  for (const row of requestsResult.data ?? []) {
+    requestsById.set(row.id as string, {
+      title: row.title as string,
+      status: row.status as string,
+    })
+  }
+
+  const siteByContentRequestId = new Map<string, { siteLabel: string | null; targetStatus: string | null }>()
+  for (const row of targetsResult.data ?? []) {
+    const contentRequestId = row.content_request_id as string
+    if (siteByContentRequestId.has(contentRequestId)) continue
+
+    const site = asObject(row.sites)
+    const siteLabel =
+      (typeof site?.name === 'string' && site.name.trim()) ||
+      (typeof site?.slug === 'string' && site.slug.trim()) ||
+      null
+
+    siteByContentRequestId.set(contentRequestId, {
+      siteLabel,
+      targetStatus: (row.target_status as string | null) ?? null,
+    })
+  }
+
+  const layoutsById = new Map<string, { name: string | null; layoutKey: string | null }>()
+  for (const row of layoutRows ?? []) {
+    layoutsById.set(row.id as string, {
+      name: row.name as string | null,
+      layoutKey: row.layout_key as string | null,
+    })
+  }
+
+  const slotNameByLayoutSlot = new Map<string, string>()
+  for (const row of slotsResult.data ?? []) {
+    const layoutId = row.layout_id as string
+    const slotKey = row.slot_key as string
+    const slotName = row.slot_name as string
+    slotNameByLayoutSlot.set(`${layoutId}::${slotKey}`, slotName)
+  }
+
+  const usage: AssetUsageItem[] = []
+
+  for (const candidate of usageCandidates) {
+    const draft = draftsById.get(candidate.draftId)
+    if (!draft) continue
+
+    const request = requestsById.get(draft.contentRequestId)
+    if (!request) continue
+
+    const site = siteByContentRequestId.get(draft.contentRequestId) ?? null
+    const layout = candidate.layoutId ? layoutsById.get(candidate.layoutId) ?? null : null
+
+    for (const slotKey of candidate.slotKeys) {
+      const slotName =
+        candidate.layoutId
+          ? slotNameByLayoutSlot.get(`${candidate.layoutId}::${slotKey}`) ?? null
+          : null
+
+      usage.push({
+        versionId: candidate.versionId,
+        versionNumber: candidate.versionNumber,
+        versionStatus: candidate.versionStatus,
+        draftStatus: draft.draftStatus,
+        contentRequestId: draft.contentRequestId,
+        contentRequestTitle: request.title,
+        contentRequestStatus: request.status,
+        siteLabel: site?.siteLabel ?? null,
+        siteTargetStatus: site?.targetStatus ?? null,
+        layoutId: candidate.layoutId,
+        layoutName: layout?.name ?? null,
+        layoutKey: layout?.layoutKey ?? candidate.layoutKeySnap,
+        slotKey,
+        slotName,
+        assignedAt: candidate.assignedAt,
+      })
+    }
+  }
+
+  usage.sort((a, b) => {
+    if (a.assignedAt !== b.assignedAt) return a.assignedAt < b.assignedAt ? 1 : -1
+    if (a.contentRequestTitle !== b.contentRequestTitle) return a.contentRequestTitle.localeCompare(b.contentRequestTitle)
+    return a.slotKey.localeCompare(b.slotKey)
+  })
+
+  return { ok: true, usage }
 }
