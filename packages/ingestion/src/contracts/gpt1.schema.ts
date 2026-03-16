@@ -42,6 +42,26 @@ export const HandoffContentTypeSchema = z.enum(['gpt2', 'human_writer'])
 // ─── Brief ────────────────────────────────────────────────────────────────────
 
 export const Gpt1BriefSchema = z.object({
+  // ── Contract V2 fields ─────────────────────────────────────────────────────
+  // These fields carry the richer editorial content introduced in contract V2.
+  // Where richness was lost before: mapGpt1Brief only used `topic` for brief_summary
+  // and hardcoded `angle` to `content_goal`. These fields fix that.
+  overview_summary: z.string().optional(),
+  article_goal: z.string().optional(),
+  editorial_angle: z.string().optional(),
+  recommended_outline: z.array(
+    z.object({
+      heading: z.string(),
+      description: z.string().nullable().optional(),
+    }),
+  ).optional(),
+  key_questions_to_answer: z.array(z.string()).optional(),
+  important_facts_to_include: z.array(z.string()).optional(),
+  cautions_or_unverified_areas: z.array(z.string()).optional(),
+  source_summary: z.string().nullable().optional(),
+  claim_verification_summary: z.string().nullable().optional(),
+
+  // ── V1 fields (preserved for backwards compatibility) ──────────────────
   topic: z.string().min(1, 'brief.topic must be a non-empty string.'),
   target_audience: z.string(),
   content_goal: ContentGoalSchema,
@@ -92,12 +112,22 @@ const LocaleSchema = z
 
 export const Gpt1HandoffSchema = z.object({
   content_type: HandoffContentTypeSchema,
-  summary: z.string().min(1, 'handoff.summary must be a non-empty string.'),
+  /**
+   * V2: Concise operational task card (≤ 100 words). Preferred over `summary`.
+   * Stored in writer_handoffs.handoff_summary.
+   * The system prompt enforces non-duplication with the brief's overview_summary.
+   */
+  writer_brief: z.string().optional(),
+  /** V1 field: 2–4 sentence briefing. Prefer writer_brief in V2. */
+  summary: z.string().optional(),
   must_include: z.array(z.string()).optional(),
   must_avoid: z.array(z.string()).optional(),
   preferred_structure: z.string().optional(),
   target_length: z.number().int().positive().optional(),
   target_locale: LocaleSchema,
+  /** V2: Image strategy description for the article. */
+  image_direction: z.string().nullable().optional(),
+  /** V1 field. Prefer image_direction in V2. */
   handoff_notes: z.string().optional(),
 })
 

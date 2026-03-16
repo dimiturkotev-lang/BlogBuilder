@@ -47,6 +47,7 @@ import { createClient } from '@supabase/supabase-js'
 
 import { GPT2_SYSTEM_PROMPT } from '@/lib/ai/gpt2-system'
 import { GPT2_TEST_SCHEMA } from '@/lib/ai/gpt2-schema'
+import { extractStructuredJsonPayload, parseGpt2Response } from '@/lib/ai/gpt2-parser'
 
 // ─── Result types ─────────────────────────────────────────────────────────────
 
@@ -74,6 +75,67 @@ export interface Gpt2RunFailure {
 
 export type Gpt2RunResult = Gpt2RunSuccess | Gpt2RunFailure
 
+interface ReviewedBriefKeyTakeaways {
+  article_goal?: string | null
+  questions_to_answer?: string[]
+  recommended_outline?: Array<{ heading: string; description: string | null }>
+  facts_to_include?: string[]
+  cautions_or_evidence_gaps?: string[]
+  source_summary?: string | null
+  claim_verification_summary?: string | null
+  key_questions?: string[]
+  important_facts?: string[]
+  cautions?: string[]
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim())
+}
+
+/**
+ * Pull key keyword/tone lines from SEO direction text while keeping raw guidance.
+ */
+function buildKeywordStrategy(seoDirection: string | null): {
+  raw_seo_direction: string | null
+  primary_keyword: string | null
+  secondary_keywords: string[]
+} {
+  if (!seoDirection) {
+    return { raw_seo_direction: null, primary_keyword: null, secondary_keywords: [] }
+  }
+
+  const lines = seoDirection.split('\n').map((l) => l.trim())
+  const primaryLine = lines.find((l) => l.toLowerCase().startsWith('primary keyword:'))
+  const secondaryLine = lines.find((l) => l.toLowerCase().startsWith('secondary keywords:'))
+
+  const primary_keyword = primaryLine
+    ? primaryLine.slice(primaryLine.indexOf(':') + 1).trim() || null
+    : null
+
+  const secondary_keywords = secondaryLine
+    ? secondaryLine
+        .slice(secondaryLine.indexOf(':') + 1)
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean)
+    : []
+
+  return {
+    raw_seo_direction: seoDirection,
+    primary_keyword,
+    secondary_keywords,
+  }
+}
+
 // ─── Environment resolution ───────────────────────────────────────────────────
 
 interface ResolvedEnv {
@@ -86,7 +148,7 @@ interface ResolvedEnv {
 function resolveEnv(): { ok: true; env: ResolvedEnv } | { ok: false; error: string } {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  const openAiApiKey = process.env.OPENAI_API_KEY
+  const openAiApiKey = process.env.OPENAI_API_KEY?.trim()
 
   if (!supabaseUrl || !supabaseServiceRoleKey) {
     return { ok: false, error: 'Missing required Supabase server environment variables.' }
@@ -95,13 +157,16 @@ function resolveEnv(): { ok: true; env: ResolvedEnv } | { ok: false; error: stri
     return { ok: false, error: 'Missing required OPENAI_API_KEY environment variable.' }
   }
 
+  const configuredModel = process.env.OPENAI_MODEL_GPT2?.trim() ?? ''
+  const model = configuredModel.length > 0 ? configuredModel : 'gpt-4.1'
+
   return {
     ok: true,
     env: {
       supabaseUrl,
       supabaseServiceRoleKey,
       openAiApiKey,
-      model: process.env.OPENAI_MODEL_GPT2 ?? 'gpt-4.1',
+      model,
     },
   }
 }
@@ -157,66 +222,197 @@ export async function runGpt2ForWriterHandoff(
     }
   }
 
-  // ── 3. Build prompt ────────────────────────────────────────────────────────
-  const input = `
-SYSTEM INSTRUCTIONS:
-${GPT2_SYSTEM_PROMPT}
+  // ── 3. Fetch full reviewed GPT 1 package ───────────────────────────────────
+  const [briefResult, sourcesResult, claimsResult, requestResult] = await Promise.all([
+    supabase
+      .from('article_briefs')
+      .select('id, brief_summary, angle, audience, search_intent, seo_direction, key_takeaways')
+      .eq('id', writerHandoff.article_brief_id)
+      .maybeSingle(),
+    supabase
+      .from('sources')
+      .select('id, title, url, publisher, source_type, source_notes, credibility_status')
+      .eq('article_brief_id', writerHandoff.article_brief_id)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('claims')
+      .select('id, claim_text, claim_type, verification_status, evidence_notes, display_order')
+      .eq('article_brief_id', writerHandoff.article_brief_id)
+      .order('display_order', { ascending: true, nullsFirst: false }),
+    supabase
+      .from('content_requests')
+      .select('id, title, topic, content_goal, notes')
+      .eq('id', writerHandoff.content_request_id)
+      .maybeSingle(),
+  ])
 
-USER INPUT:
-${JSON.stringify({
-  content_request_id: writerHandoff.content_request_id,
-  handoff_id: writerHandoff.id,
-  approved_handoff: {
-    article_objective: writerHandoff.handoff_summary,
-    writing_instructions: writerHandoff.writing_instructions,
-    metadata_guidance: writerHandoff.metadata_guidance,
-    image_direction: writerHandoff.image_direction,
-    target_locale: 'en',
-  },
-})}
-`.trim()
-
-  // ── 4. Call OpenAI ─────────────────────────────────────────────────────────
-  let parsed: {
-    article?: {
-      title?: string
-      slug?: string
-      excerpt?: string
-      seo_title?: string
-      seo_description?: string
-      seo_keywords?: string[]
-      target_locale?: string
+  if (briefResult.error || !briefResult.data) {
+    return {
+      ok: false,
+      error: 'Failed to load reviewed GPT 1 brief package for GPT 2 input.',
+      details: briefResult.error?.message ?? null,
+      phase: 'fetch_handoff',
     }
-    body_structured?: unknown
-    image_plan?: unknown[]
-  } | null = null
+  }
+
+  const brief = briefResult.data
+  const keyTakeaways = (brief.key_takeaways as ReviewedBriefKeyTakeaways | null) ?? null
+  const metadataGuidance = asObject(writerHandoff.metadata_guidance)
+  const keywordStrategy = buildKeywordStrategy(brief.seo_direction as string | null)
+  const runId = globalThis.crypto?.randomUUID?.() ?? `run_${Date.now()}`
+
+  const questionsToAnswer =
+    keyTakeaways?.questions_to_answer?.length
+      ? keyTakeaways.questions_to_answer
+      : keyTakeaways?.key_questions ?? []
+  const factsToInclude =
+    keyTakeaways?.facts_to_include?.length
+      ? keyTakeaways.facts_to_include
+      : keyTakeaways?.important_facts ?? []
+  const cautions =
+    keyTakeaways?.cautions_or_evidence_gaps?.length
+      ? keyTakeaways.cautions_or_evidence_gaps
+      : keyTakeaways?.cautions ?? []
+
+  // Mandatory drafting inputs from reviewed GPT 1 package.
+  const gpt2DraftingInput = {
+    content_request_id: writerHandoff.content_request_id,
+    handoff_id: writerHandoff.id,
+    run_id: runId,
+    request_context: {
+      title: requestResult.data?.title ?? null,
+      topic: requestResult.data?.topic ?? null,
+      content_goal: requestResult.data?.content_goal ?? null,
+      notes: requestResult.data?.notes ?? null,
+    },
+    reviewed_gpt1_brief_package: {
+      core_brief_summary: brief.brief_summary,
+      article_goal: keyTakeaways?.article_goal ?? null,
+      audience: brief.audience,
+      search_intent: brief.search_intent,
+      keyword_strategy: keywordStrategy,
+      angle: brief.angle,
+      recommended_outline: keyTakeaways?.recommended_outline ?? [],
+      questions_to_answer: questionsToAnswer,
+      facts_to_include: factsToInclude,
+      cautions_or_evidence_gaps: cautions,
+      source_summary: keyTakeaways?.source_summary ?? null,
+      claim_verification_summary: keyTakeaways?.claim_verification_summary ?? null,
+      concise_writer_brief: writerHandoff.handoff_summary,
+      operational_instructions: writerHandoff.writing_instructions,
+      image_direction: writerHandoff.image_direction,
+      target_locale: typeof metadataGuidance?.target_locale === 'string' ? metadataGuidance.target_locale : 'en',
+      preferred_structure: typeof metadataGuidance?.preferred_structure === 'string' ? metadataGuidance.preferred_structure : null,
+      target_length: typeof metadataGuidance?.target_length === 'number' ? metadataGuidance.target_length : null,
+    },
+    source_claim_context: {
+      sources: (sourcesResult.data ?? []).map((s) => ({
+        title: s.title,
+        url: s.url,
+        publisher: s.publisher,
+        source_type: s.source_type,
+        source_notes: s.source_notes,
+        credibility_status: s.credibility_status,
+      })),
+      claims: (claimsResult.data ?? []).map((c) => ({
+        claim_text: c.claim_text,
+        claim_type: c.claim_type,
+        verification_status: c.verification_status,
+        evidence_notes: c.evidence_notes,
+      })),
+    },
+    drafting_quality_bar: {
+      minimum_depth: 'publishable_blog_draft',
+      avoid: ['generic filler', 'section repetition', 'unsupported certainty'],
+      enforce: ['outline alignment', 'question coverage', 'fact incorporation', 'caution handling'],
+    },
+  }
+
+  // ── 4. Build prompt input ──────────────────────────────────────────────────
+  const input = [
+    '=== REVIEWED GPT 1 PACKAGE FOR GPT 2 ===',
+    '',
+    JSON.stringify(gpt2DraftingInput, null, 2),
+    '',
+    '=== INSTRUCTION ===',
+    'Write a complete, high-quality article package using the reviewed brief package above.',
+    'Follow recommended_outline as the section backbone and answer all listed questions.',
+    'Include listed facts, respect cautions/evidence gaps, and avoid unsupported claims.',
+    'Return JSON only that matches the provided schema.',
+  ].join('\n').trim()
+
+  // ── 5. Call OpenAI ─────────────────────────────────────────────────────────
+  let parsedRaw: unknown = null
+
+  let modelUsed = model
+  const buildRequest = (requestModel: string) => ({
+    model: requestModel,
+    instructions: GPT2_SYSTEM_PROMPT,
+    input,
+    text: {
+      format: {
+        type: 'json_schema' as const,
+        name: GPT2_TEST_SCHEMA.name,
+        schema: GPT2_TEST_SCHEMA.schema,
+        strict: true,
+      },
+    },
+  })
 
   try {
-    const response = await openai.responses.create({
-      model,
-      input,
-      text: {
-        format: {
-          type: 'json_schema',
-          name: GPT2_TEST_SCHEMA.name,
-          schema: GPT2_TEST_SCHEMA.schema,
-          strict: true,
-        },
-      },
-    })
-
-    const text = response.output_text
-    parsed = text ? JSON.parse(text) : null
+    const response = await openai.responses.create(buildRequest(modelUsed))
+    parsedRaw = extractStructuredJsonPayload(response)
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown OpenAI error'
-    return { ok: false, error: message, phase: 'openai' }
+    const firstMessage = err instanceof Error ? err.message : 'Unknown OpenAI error'
+    const modelIssue = /model|not found|does not exist|do not have access|access to/i.test(firstMessage)
+
+    // If configured model is unavailable, retry once with a broadly available fallback.
+    if (modelIssue && modelUsed !== 'gpt-4o-mini') {
+      try {
+        modelUsed = 'gpt-4o-mini'
+        const retryResponse = await openai.responses.create(buildRequest(modelUsed))
+        parsedRaw = extractStructuredJsonPayload(retryResponse)
+      } catch (retryErr: unknown) {
+        const retryMessage = retryErr instanceof Error ? retryErr.message : 'Unknown OpenAI error'
+        return {
+          ok: false,
+          error: `OpenAI request failed (model: ${model}).`,
+          details: `Primary error: ${firstMessage} | Fallback (gpt-4o-mini) error: ${retryMessage}`,
+          phase: 'openai',
+        }
+      }
+    } else {
+      return {
+        ok: false,
+        error: `OpenAI request failed (model: ${modelUsed}).`,
+        details: firstMessage,
+        phase: 'openai',
+      }
+    }
   }
 
-  if (!parsed) {
-    return { ok: false, error: 'GPT 2 returned an empty or unparseable response.', phase: 'parse' }
+  if (!parsedRaw) {
+    return {
+      ok: false,
+      error: 'GPT 2 returned an empty or unparseable response.',
+      details: 'No structured JSON payload was found in the OpenAI response.',
+      phase: 'parse',
+    }
   }
 
-  // ── 5. Persist: article_drafts ─────────────────────────────────────────────
+  // Runtime parser preserves rich body_structured and image_plan payloads.
+  const parsedResult = parseGpt2Response(parsedRaw)
+  if (!parsedResult.ok) {
+    return {
+      ok: false,
+      error: parsedResult.error,
+      details: parsedResult.details ?? null,
+      phase: 'parse',
+    }
+  }
+  const parsed = parsedResult.data
+
+  // ── 6. Persist: article_drafts ─────────────────────────────────────────────
   const { data: upsertedDraft, error: upsertDraftError } = await supabase
     .from('article_drafts')
     .insert({
@@ -224,17 +420,19 @@ ${JSON.stringify({
       article_brief_id: writerHandoff.article_brief_id,
       writer_handoff_id: writerHandoff.id,
       draft_status: 'raw',
-      title: parsed.article?.title ?? null,
-      slug: parsed.article?.slug ?? null,
-      excerpt: parsed.article?.excerpt ?? null,
+      title: parsed.article.title,
+      slug: parsed.article.slug,
+      excerpt: parsed.article.excerpt,
       body_raw: null,
-      body_structured: parsed.body_structured ?? null,
-      seo_title: parsed.article?.seo_title ?? null,
-      seo_description: parsed.article?.seo_description ?? null,
-      seo_keywords: parsed.article?.seo_keywords ?? null,
-      featured_image_plan: parsed.image_plan ?? null,
+      body_structured: parsed.body_structured,
+      seo_title: parsed.article.seo_title,
+      seo_description: parsed.article.seo_description,
+      seo_keywords: parsed.article.seo_keywords,
+      featured_image_plan: parsed.image_plan,
       metadata: {
-        target_locale: parsed.article?.target_locale ?? null,
+        target_locale: parsed.article.target_locale,
+        version_notes: parsed.article.version_notes,
+        gpt2_run_id: parsed.run_id,
       },
       current_version_number: 1,
       created_by: actorId ?? null,
@@ -266,26 +464,27 @@ ${JSON.stringify({
     }
   }
 
-  // ── 6. Persist: article_versions ──────────────────────────────────────────
+  // ── 7. Persist: article_versions ──────────────────────────────────────────
   const { data: insertedVersion, error: insertVersionError } = await supabase
     .from('article_versions')
     .insert({
       article_draft_id: upsertedDraft.id,
       version_number: 1,
       version_status: 'raw',
-      title: parsed.article?.title ?? null,
-      slug: parsed.article?.slug ?? null,
-      excerpt: parsed.article?.excerpt ?? null,
+      title: parsed.article.title,
+      slug: parsed.article.slug,
+      excerpt: parsed.article.excerpt,
       body_raw: null,
-      body_structured: parsed.body_structured ?? null,
-      seo_title: parsed.article?.seo_title ?? null,
-      seo_description: parsed.article?.seo_description ?? null,
-      seo_keywords: parsed.article?.seo_keywords ?? null,
-      featured_image_plan: parsed.image_plan ?? null,
+      body_structured: parsed.body_structured,
+      seo_title: parsed.article.seo_title,
+      seo_description: parsed.article.seo_description,
+      seo_keywords: parsed.article.seo_keywords,
+      featured_image_plan: parsed.image_plan,
       metadata: {
-        target_locale: parsed.article?.target_locale ?? null,
+        target_locale: parsed.article.target_locale,
+        gpt2_run_id: parsed.run_id,
       },
-      version_notes: null,
+      version_notes: parsed.article.version_notes,
       created_by: actorId ?? null,
       layout_id: null,
       layout_key_snap: null,
@@ -309,7 +508,7 @@ ${JSON.stringify({
     }
   }
 
-  // ── 7. Return success ──────────────────────────────────────────────────────
+  // ── 8. Return success ──────────────────────────────────────────────────────
   return {
     ok: true,
     data: {
@@ -317,7 +516,7 @@ ${JSON.stringify({
       versionId: insertedVersion.id,
       title: upsertedDraft.title,
       slug: upsertedDraft.slug,
-      model,
+      model: modelUsed,
       contentRequestId: writerHandoff.content_request_id,
       writerHandoffId: writerHandoff.id,
     },

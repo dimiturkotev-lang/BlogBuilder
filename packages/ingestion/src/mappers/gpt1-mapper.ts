@@ -31,7 +31,14 @@ export interface ArticleBriefInsert {
   audience: string | null
   search_intent: DbSearchIntent | null
   brief_summary: string
-  key_takeaways: string[]
+  /**
+   * Structured JSONB storing the richer editorial brief content that does not have
+   * dedicated columns in article_briefs. Schema:
+   *   { article_goal, key_questions, recommended_outline, important_facts, cautions,
+   *     source_summary, claim_verification_summary }
+   * Previously typed as string[] (key_questions only). Updated for V2 contract.
+   */
+  key_takeaways: Record<string, unknown>
   seo_direction: string
   /**
    * SHA-256 hex digest of content-meaningful GPT 1 payload fields.
@@ -76,6 +83,8 @@ export interface WriterHandoffInsert {
   handoff_summary: string
   writing_instructions: string | null
   metadata_guidance: Record<string, unknown>
+  /** V2: Image strategy description. Stored from handoff.image_direction. */
+  image_direction: string | null
 }
 
 // ─── Mapping helpers ───────────────────────────────────────────────────────────
@@ -162,11 +171,23 @@ export function mapGpt1Brief(payload: Gpt1Payload): ArticleBriefInsert {
   return {
     content_request_id: payload.content_request_id,
     brief_status: 'draft',
-    angle: brief.content_goal,
+    // V2: overview_summary → brief_summary (was: brief.topic — just the topic string)
+    brief_summary: brief.overview_summary ?? brief.topic,
+    // V2: editorial_angle → angle (was: brief.content_goal — a classification enum!)
+    angle: brief.editorial_angle ?? null,
     audience: brief.target_audience ?? null,
     search_intent: (brief.search_intent as DbSearchIntent) ?? null,
-    brief_summary: brief.topic,
-    key_takeaways: brief.key_questions ?? [],
+    // Structured JSONB: stores the richer editorial fields without new DB columns.
+    // Previously this was key_questions: string[] only. Now a rich object.
+    key_takeaways: {
+      article_goal: brief.article_goal ?? null,
+      key_questions: brief.key_questions_to_answer ?? brief.key_questions ?? [],
+      recommended_outline: brief.recommended_outline ?? [],
+      important_facts: brief.important_facts_to_include ?? [],
+      cautions: brief.cautions_or_unverified_areas ?? [],
+      source_summary: brief.source_summary ?? null,
+      claim_verification_summary: brief.claim_verification_summary ?? null,
+    },
     seo_direction: buildSeoDirection(brief),
   }
 }
@@ -212,17 +233,24 @@ export function mapGpt1Handoff(
   payload: Gpt1Payload,
   briefId: string,
 ): WriterHandoffInsert {
+  // V2: use writer_brief as the concise operational handoff summary.
+  // V1 fallback: use summary if writer_brief is absent (backwards compatibility).
+  // Anti-duplication: writer_brief must NOT repeat the brief's overview_summary.
+  // This is enforced by the system prompt; the mapper stores whatever arrives.
+  const handoffSummary = handoff.writer_brief ?? handoff.summary ?? ''
   return {
     content_request_id: payload.content_request_id,
     article_brief_id: briefId,
     handoff_status: 'draft',
-    handoff_summary: handoff.summary,
+    handoff_summary: handoffSummary,
     writing_instructions: buildWritingInstructions(handoff.must_include, handoff.must_avoid),
+    image_direction: handoff.image_direction ?? null,
     metadata_guidance: {
       content_type: handoff.content_type,
       preferred_structure: handoff.preferred_structure ?? null,
       target_length: handoff.target_length ?? null,
       target_locale: handoff.target_locale,
+      // V1 compat: include handoff_notes from V1 payloads
       handoff_notes: handoff.handoff_notes ?? null,
       gpt1_generated_at: payload.generated_at,
     },

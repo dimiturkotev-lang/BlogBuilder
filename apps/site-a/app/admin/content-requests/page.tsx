@@ -107,14 +107,23 @@ export default async function ContentRequestQueuePage() {
           </p>
         </div>
 
-        {/* Phase 6: add "New request" button and filter bar here */}
+        <Link
+          href="/admin/content-requests/new"
+          className="admin-queue-new-btn"
+        >
+          + New Writing Request
+        </Link>
       </div>
 
       {rows.length === 0 ? (
         <div className="admin-queue-empty">
           <p>No content requests found.</p>
           <p className="admin-queue-empty__hint">
-            Create a content request in Supabase or use the admin panel once the creation form is built.
+            Use the{' '}
+            <Link href="/admin/content-requests/new" className="admin-queue-empty__link">
+              New Writing Request
+            </Link>{' '}
+            button above to create your first request and start the editorial pipeline.
           </p>
         </div>
       ) : (
@@ -178,6 +187,30 @@ export default async function ContentRequestQueuePage() {
           font-size: 0.85rem;
           margin-top: 0.5rem;
           color: #888;
+        }
+
+        .admin-queue-empty__link {
+          color: var(--shelly-color-accent, #0066cc);
+          text-decoration: underline;
+        }
+
+        .admin-queue-new-btn {
+          display: inline-flex;
+          align-items: center;
+          padding: 0.5rem 1rem;
+          background: var(--shelly-color-primary, #1a1a2e);
+          color: #fff;
+          border-radius: 6px;
+          font-size: 0.875rem;
+          font-weight: 600;
+          text-decoration: none;
+          white-space: nowrap;
+          transition: opacity 0.15s;
+          flex-shrink: 0;
+        }
+
+        .admin-queue-new-btn:hover {
+          opacity: 0.85;
         }
 
         .admin-queue-table-wrap {

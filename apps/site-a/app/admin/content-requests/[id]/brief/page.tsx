@@ -107,7 +107,7 @@ export default async function BriefReviewPage({ params }: PageProps) {
       {/* ── Page header ──────────────────────────────────────────────────── */}
       <div className="br-header">
         <div className="br-header__main">
-          <h1 className="br-title">GPT 1 Brief Review</h1>
+          <h1 className="br-title">Editorial Brief</h1>
           <p className="br-header__subtitle">{data.contentRequestTitle}</p>
         </div>
 

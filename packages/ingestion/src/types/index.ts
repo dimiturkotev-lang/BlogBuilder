@@ -29,7 +29,38 @@ export type HandoffContentType = 'gpt2' | 'human_writer'
 
 // ─── GPT 1 types ─────────────────────────────────────────────────────────────
 
+/** One outline section entry (V2 brief contract). */
+export interface RecommendedOutlineEntry {
+  heading: string
+  description: string | null
+}
+
 export interface Gpt1Brief {
+  // ── Contract V2 fields (primary editorial brief content) ───────────────
+  /** 3–6 sentence editorial research narrative. Stored in article_briefs.brief_summary. */
+  overview_summary?: string
+  /** One-sentence article purpose. Stored in article_briefs.key_takeaways.article_goal. */
+  article_goal?: string
+  /**
+   * Specific editorial hook/framing. Stored in article_briefs.angle.
+   * Previously angle was set to content_goal (wrong). Now set to this field.
+   */
+  editorial_angle?: string
+  /** Ordered proposed article sections. Stored in article_briefs.key_takeaways. */
+  recommended_outline?: RecommendedOutlineEntry[]
+  /** Questions the article must answer. Stored in article_briefs.key_takeaways. */
+  key_questions_to_answer?: string[]
+  /** Source-backed facts to include. Stored in article_briefs.key_takeaways. */
+  important_facts_to_include?: string[]
+  /** Topics/claims to handle carefully or exclude. Stored in article_briefs.key_takeaways. */
+  cautions_or_unverified_areas?: string[]
+  /** Editor-facing source quality synthesis. Stored in article_briefs.key_takeaways. */
+  source_summary?: string | null
+  /** Editor-facing claim confidence summary. Stored in article_briefs.key_takeaways. */
+  claim_verification_summary?: string | null
+
+  // ── V1 fields (preserved for backwards compatibility) ──────────────────
+  /** Research seed topic. See overview_summary for the richer editorial summary. */
   topic: string
   target_audience: string
   content_goal: ContentGoal
@@ -39,6 +70,7 @@ export interface Gpt1Brief {
   suggested_word_count?: number
   tone?: string
   competing_urls?: string[]
+  /** V1 name for key questions. Prefer key_questions_to_answer in V2. */
   key_questions?: string[]
   brief_notes?: string
 }
@@ -64,13 +96,27 @@ export interface Gpt1Claim {
 }
 
 export interface Gpt1Handoff {
+  /**
+   * V2: Concise operational task card for GPT 2 (≤ 100 words).
+   * Stored in writer_handoffs.handoff_summary.
+   * Must NOT duplicate overview_summary or editorial_angle from the brief.
+   * Anti-duplication is enforced by the GPT 1 system prompt and JSON schema.
+   */
+  writer_brief?: string
+  /**
+   * V1 field: 2–4 sentence editorial briefing.
+   * Prefer writer_brief in V2. Kept for backwards compatibility with V1 payloads.
+   */
+  summary?: string
   content_type: HandoffContentType
-  summary: string
   must_include?: string[]
   must_avoid?: string[]
   preferred_structure?: string
   target_length?: number
   target_locale: string
+  /** V2: Image strategy description. Stored in writer_handoffs.image_direction. */
+  image_direction?: string | null
+  /** V1 field. Prefer image_direction in V2. */
   handoff_notes?: string
 }
 

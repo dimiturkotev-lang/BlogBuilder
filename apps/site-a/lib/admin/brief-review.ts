@@ -47,6 +47,15 @@ export interface BriefReviewData {
   searchIntent: string | null
   seoDirection: string | null
 
+  /**
+   * Structured editorial brief content stored as JSONB in article_briefs.key_takeaways.
+   * Populated by GPT 1 V2 contract. Null for briefs generated before contract V2.
+    * Contains rich fields: article_goal, recommended_outline, questions_to_answer,
+    * facts_to_include, cautions_or_evidence_gaps, source_summary,
+    * claim_verification_summary.
+   */
+  keyTakeaways: BriefReviewKeyTakeaways | null
+
   // Writer handoff (optional — may be absent if GPT 1 skipped it)
   handoff: BriefReviewHandoff | null
 
@@ -55,6 +64,24 @@ export interface BriefReviewData {
 
   // Claims (all rows for this brief — readable only in MVP)
   claims: BriefReviewClaim[]
+}
+
+/**
+ * Structured editorial content from article_briefs.key_takeaways (JSONB).
+ * Populated from GPT 1 V2 contract brief fields that don't have dedicated columns.
+ */
+export interface BriefReviewKeyTakeaways {
+  article_goal: string | null
+  recommended_outline: Array<{ heading: string; description: string | null }>
+  questions_to_answer?: string[]
+  facts_to_include?: string[]
+  cautions_or_evidence_gaps?: string[]
+  // Legacy keys kept for previously-generated briefs.
+  key_questions?: string[]
+  important_facts?: string[]
+  cautions?: string[]
+  source_summary: string | null
+  claim_verification_summary: string | null
 }
 
 export interface BriefReviewHandoff {
@@ -138,7 +165,7 @@ export async function fetchBriefForReview(
   // ── 2. Load latest article_brief ───────────────────────────────────────────
   const { data: briefRows, error: briefError } = await supabase
     .from('article_briefs')
-    .select('id, brief_status, brief_summary, angle, audience, search_intent, seo_direction, created_at, updated_at')
+    .select('id, brief_status, brief_summary, angle, audience, search_intent, seo_direction, key_takeaways, created_at, updated_at')
     .eq('content_request_id', contentRequestId)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -228,6 +255,7 @@ export async function fetchBriefForReview(
       audience: briefRow.audience as string | null,
       searchIntent: briefRow.search_intent as string | null,
       seoDirection: briefRow.seo_direction as string | null,
+      keyTakeaways: (briefRow.key_takeaways as BriefReviewKeyTakeaways | null) ?? null,
       handoff,
       sources,
       claims,

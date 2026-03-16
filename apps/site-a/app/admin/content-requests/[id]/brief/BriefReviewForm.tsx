@@ -3,32 +3,16 @@
 /**
  * app/admin/content-requests/[id]/brief/BriefReviewForm.tsx
  *
- * Phase 6 — GPT 1 Brief Review: client-side form.
+ * Renders GPT 1 output as a readable editorial document and keeps the GPT 2
+ * handoff separate as a short operational section.
  *
- * 'use client' component that manages local form state for all editable fields
- * of an article_briefs and writer_handoffs row. Calls `saveBriefReview` server
- * action via `useTransition` on submit.
- *
- * SECTION STRUCTURE:
- *   § A  Brief Core Fields — brief_summary, angle, audience, search_intent, seo_direction
- *   § B  Writer Handoff    — handoff_summary, writing_instructions, image_direction
- *   § C  Sources           — readable list (no edit in MVP)
- *   § D  Claims            — readable list (no edit in MVP)
- *   § E  Save / Status     — save button, save feedback, back link, GPT 2 hint
- *
- * GPT 2 NOTE:
- *   GPT 2 should only be run after the editorial review on this page is complete
- *   and saved. A reminder is displayed in § E.
- *
- * EXTENSION POINTS:
- *   - § C/D: when claim verification workflow is built (Phase 7+), replace the
- *     read-only claim list with an interactive verification UI.
- *   - § B: if metadata_guidance (JSONB) needs editing, add a JSON textarea
- *     following the same pattern used in ProofreadForm for body_structured.
+ * Core brief fields remain editable where they already fit the workflow.
+ * Supporting sources and claims are shown later and in collapsible sections so
+ * they remain available without dominating the page.
  */
 
 import { useState, useTransition } from 'react'
-import type { BriefReviewData } from '@/lib/admin/brief-review'
+import type { BriefReviewData, BriefReviewSource, BriefReviewClaim } from '@/lib/admin/brief-review'
 import { saveBriefReview } from '@/app/admin/actions/save-brief-review'
 import type { SaveBriefReviewResult } from '@/app/admin/actions/save-brief-review'
 
@@ -38,13 +22,14 @@ interface BriefReviewFormProps {
   data: BriefReviewData
 }
 
-// ─── Credibility badge label ──────────────────────────────────────────────────
+// ─── Label maps ───────────────────────────────────────────────────────────────
 
 const CREDIBILITY_LABELS: Record<string, string> = {
-  high: 'High credibility',
-  medium: 'Medium credibility',
-  low: 'Low credibility',
-  unknown: 'Unknown credibility',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  unreviewed: 'Unreviewed',
+  unknown: 'Unknown',
 }
 
 const VERIFICATION_LABELS: Record<string, string> = {
@@ -52,6 +37,68 @@ const VERIFICATION_LABELS: Record<string, string> = {
   unverified: 'Unverified',
   disputed: 'Disputed',
   excluded: 'Excluded',
+}
+
+// ─── Small helpers ────────────────────────────────────────────────────────────
+
+/** Derive hostname from a URL string, stripping www. prefix. */
+function hostname(url: string | null): string | null {
+  if (!url) return null
+  try { return new URL(url).hostname.replace(/^www\./, '') } catch { return null }
+}
+
+/** Count occurrences of each key in an array of string values. */
+function countBy<T extends string>(items: T[]): Partial<Record<T, number>> {
+  return items.reduce<Partial<Record<T, number>>>((acc, v) => {
+    acc[v] = (acc[v] ?? 0) + 1
+    return acc
+  }, {})
+}
+
+function toWordCount(value: string): number {
+  return value.trim() ? value.trim().split(/\s+/).length : 0
+}
+
+function hasText(value: string | null | undefined): boolean {
+  return Boolean(value && value.trim())
+}
+
+// ─── Source evidence summary bar ──────────────────────────────────────────────
+
+function SourceSummaryBar({ sources }: { sources: BriefReviewSource[] }) {
+  if (sources.length === 0) return null
+  const counts = countBy(sources.map(s => s.credibilityStatus ?? 'unknown'))
+  return (
+    <div className="brf-evidence-bar">
+      <span className="brf-evidence-bar__total">{sources.length} source{sources.length !== 1 ? 's' : ''}</span>
+      {(['high', 'medium', 'low', 'unreviewed', 'unknown'] as const).map(k =>
+        counts[k] ? (
+          <span key={k} className={`brf-evidence-pip brf-evidence-pip--cred-${k}`}>
+            {counts[k]} {CREDIBILITY_LABELS[k]}
+          </span>
+        ) : null
+      )}
+    </div>
+  )
+}
+
+// ─── Claim evidence summary bar ───────────────────────────────────────────────
+
+function ClaimSummaryBar({ claims }: { claims: BriefReviewClaim[] }) {
+  if (claims.length === 0) return null
+  const counts = countBy(claims.map(c => c.verificationStatus))
+  return (
+    <div className="brf-evidence-bar">
+      <span className="brf-evidence-bar__total">{claims.length} claim{claims.length !== 1 ? 's' : ''}</span>
+      {(['verified', 'unverified', 'disputed', 'excluded'] as const).map(k =>
+        counts[k] ? (
+          <span key={k} className={`brf-evidence-pip brf-evidence-pip--${k}`}>
+            {counts[k]} {VERIFICATION_LABELS[k]}
+          </span>
+        ) : null
+      )}
+    </div>
+  )
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
@@ -64,7 +111,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
   const [searchIntent, setSearchIntent] = useState(data.searchIntent ?? '')
   const [seoDirection, setSeoDirection] = useState(data.seoDirection ?? '')
 
-  // ── Handoff field state ────────────────────────────────────────────────────
+  // ── Writer handoff field state ─────────────────────────────────────────────
   const [handoffSummary, setHandoffSummary] = useState(data.handoff?.handoffSummary ?? '')
   const [writingInstructions, setWritingInstructions] = useState(data.handoff?.writingInstructions ?? '')
   const [imageDirection, setImageDirection] = useState(data.handoff?.imageDirection ?? '')
@@ -73,11 +120,17 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
   const [isPending, startTransition] = useTransition()
   const [saveResult, setSaveResult] = useState<SaveBriefReviewResult | null>(null)
 
+  const keyTakeaways = data.keyTakeaways
+  const outlineItems = keyTakeaways?.recommended_outline ?? []
+  const keyQuestions = keyTakeaways?.questions_to_answer ?? keyTakeaways?.key_questions ?? []
+  const importantFacts = keyTakeaways?.facts_to_include ?? keyTakeaways?.important_facts ?? []
+  const cautions = keyTakeaways?.cautions_or_evidence_gaps ?? keyTakeaways?.cautions ?? []
+  const handoffWordCount = toWordCount(handoffSummary)
+
   // ── Submit ─────────────────────────────────────────────────────────────────
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setSaveResult(null)
-
     startTransition(async () => {
       const result = await saveBriefReview({
         briefId: data.briefId,
@@ -92,7 +145,6 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
         imageDirection,
       })
       setSaveResult(result)
-      // Scroll save feedback into view
       if (typeof window !== 'undefined') {
         setTimeout(() => {
           document.getElementById('brf-save-status')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -102,30 +154,48 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="brf-form">
-
-      {/* ══ § A: BRIEF CORE FIELDS ══════════════════════════════════════════ */}
+    <form onSubmit={handleSubmit} className="brf-form" aria-label="Editorial Brief">
       <section className="brf-section">
-        <h2 className="brf-section__heading">Brief</h2>
-
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>1</span>
+          <h2 className="brf-section__heading">Overview</h2>
+        </header>
         <div className="brf-field">
           <label className="brf-label" htmlFor="brf-brief-summary">
             Brief Summary
+            <span className="brf-label__hint"> — high-level editorial narrative</span>
           </label>
           <textarea
             id="brf-brief-summary"
-            className="brf-textarea"
+            className="brf-textarea brf-textarea--tall"
             value={briefSummary}
             onChange={(e) => setBriefSummary(e.target.value)}
-            rows={5}
+            rows={6}
             placeholder="High-level summary of the research brief…"
             disabled={isPending}
           />
+        </div>
+      </section>
+
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>2</span>
+          <h2 className="brf-section__heading">Goal and Angle</h2>
+        </header>
+
+        <div className="brf-field">
+          <label className="brf-label">Article Goal</label>
+          {hasText(keyTakeaways?.article_goal) ? (
+            <p className="brf-readable">{keyTakeaways?.article_goal}</p>
+          ) : (
+            <p className="brf-empty">No article goal was provided for this brief.</p>
+          )}
         </div>
 
         <div className="brf-field">
           <label className="brf-label" htmlFor="brf-angle">
             Angle
+            <span className="brf-label__hint"> — unique perspective or framing</span>
           </label>
           <textarea
             id="brf-angle"
@@ -137,11 +207,17 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
             disabled={isPending}
           />
         </div>
+      </section>
 
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>3</span>
+          <h2 className="brf-section__heading">Audience and Intent</h2>
+        </header>
         <div className="brf-row">
           <div className="brf-field">
             <label className="brf-label" htmlFor="brf-audience">
-              Audience
+              Target Audience
             </label>
             <input
               id="brf-audience"
@@ -149,11 +225,10 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
               className="brf-input"
               value={audience}
               onChange={(e) => setAudience(e.target.value)}
-              placeholder="Target audience…"
+              placeholder="e.g. Adults 30–50 interested in weight loss"
               disabled={isPending}
             />
           </div>
-
           <div className="brf-field">
             <label className="brf-label" htmlFor="brf-search-intent">
               Search Intent
@@ -164,15 +239,21 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
               className="brf-input"
               value={searchIntent}
               onChange={(e) => setSearchIntent(e.target.value)}
-              placeholder="Informational, commercial, navigational…"
+              placeholder="e.g. Informational, commercial, navigational"
               disabled={isPending}
             />
           </div>
         </div>
+      </section>
 
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>4</span>
+          <h2 className="brf-section__heading">Keyword Strategy</h2>
+        </header>
         <div className="brf-field">
           <label className="brf-label" htmlFor="brf-seo-direction">
-            SEO Direction
+            Keywords &amp; tone
           </label>
           <textarea
             id="brf-seo-direction"
@@ -186,38 +267,145 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § B: WRITER HANDOFF ═════════════════════════════════════════════ */}
       <section className="brf-section">
-        <h2 className="brf-section__heading">Writer Handoff</h2>
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>5</span>
+          <h2 className="brf-section__heading">Recommended Coverage / Outline</h2>
+        </header>
+
+        {outlineItems.length === 0 ? (
+          <p className="brf-empty">No recommended outline was provided.</p>
+        ) : (
+          <ol className="brf-outline-list">
+            {outlineItems.map((item, index) => (
+              <li key={`${item.heading}-${index}`} className="brf-outline-item">
+                <p className="brf-outline-item__heading">{item.heading}</p>
+                {hasText(item.description) && (
+                  <p className="brf-outline-item__desc">{item.description}</p>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>6</span>
+          <h2 className="brf-section__heading">Questions to Answer</h2>
+        </header>
+
+        {keyQuestions.length === 0 ? (
+          <p className="brf-empty">No key questions were provided.</p>
+        ) : (
+          <ul className="brf-bullet-list">
+            {keyQuestions.map((question, index) => (
+              <li key={`${question}-${index}`} className="brf-bullet-list__item">{question}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>7</span>
+          <h2 className="brf-section__heading">Facts to Include</h2>
+        </header>
+
+        {importantFacts.length === 0 ? (
+          <p className="brf-empty">No important facts were provided.</p>
+        ) : (
+          <ul className="brf-bullet-list">
+            {importantFacts.map((fact, index) => (
+              <li key={`${fact}-${index}`} className="brf-bullet-list__item">{fact}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>8</span>
+          <h2 className="brf-section__heading">Cautions / Evidence Gaps</h2>
+        </header>
+
+        {cautions.length === 0 ? (
+          <p className="brf-empty">No cautions were provided.</p>
+        ) : (
+          <ul className="brf-bullet-list brf-bullet-list--caution">
+            {cautions.map((item, index) => (
+              <li key={`${item}-${index}`} className="brf-bullet-list__item">{item}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>9</span>
+          <h2 className="brf-section__heading">Source Summary</h2>
+        </header>
+
+        {hasText(keyTakeaways?.source_summary) ? (
+          <p className="brf-readable">{keyTakeaways?.source_summary}</p>
+        ) : (
+          <p className="brf-empty">No source summary was provided.</p>
+        )}
+      </section>
+
+      <section className="brf-section">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>10</span>
+          <h2 className="brf-section__heading">Claim Verification Summary</h2>
+        </header>
+
+        {hasText(keyTakeaways?.claim_verification_summary) ? (
+          <p className="brf-readable">{keyTakeaways?.claim_verification_summary}</p>
+        ) : (
+          <p className="brf-empty">No claim verification summary was provided.</p>
+        )}
+      </section>
+
+      <section className="brf-section brf-section--handoff">
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>11</span>
+          <h2 className="brf-section__heading">Writer Handoff for GPT 2</h2>
+          {data.handoff && (
+            <span className={`brf-badge brf-badge--${data.handoff.handoffStatus} brf-badge--inline`}>
+              {data.handoff.handoffStatus}
+            </span>
+          )}
+        </header>
+
+        <p className="brf-handoff-note">
+          This is the short operational dispatch for GPT 2, not the full editorial brief.
+        </p>
 
         {data.handoff ? (
           <>
-            <div className="brf-handoff-meta">
-              <span className={`brf-badge brf-badge--${data.handoff.handoffStatus}`}>
-                {data.handoff.handoffStatus}
-              </span>
-            </div>
-
             <div className="brf-field">
               <label className="brf-label" htmlFor="brf-handoff-summary">
-                Handoff Summary
-                <span className="brf-label__hint"> — passed to GPT 2 as writing context</span>
+                Writer Brief
+                <span className="brf-label__hint"> — concise operational summary for GPT 2</span>
               </label>
-              {/* NOTE: GPT 2 should only be run after this summary has been reviewed here. */}
+              <p className="brf-inline-meta">
+                {handoffWordCount} word{handoffWordCount === 1 ? '' : 's'}
+              </p>
               <textarea
                 id="brf-handoff-summary"
                 className="brf-textarea"
                 value={handoffSummary}
                 onChange={(e) => setHandoffSummary(e.target.value)}
-                rows={5}
-                placeholder="Summary of what the writer should produce…"
+                rows={4}
+                placeholder="Operational handoff for GPT 2 in concise language…"
                 disabled={isPending}
               />
             </div>
 
             <div className="brf-field">
               <label className="brf-label" htmlFor="brf-writing-instructions">
-                Writing Instructions
+                Operational Instructions
+                <span className="brf-label__hint"> — execution details, constraints, and must-cover points</span>
               </label>
               <textarea
                 id="brf-writing-instructions"
@@ -225,7 +413,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
                 value={writingInstructions}
                 onChange={(e) => setWritingInstructions(e.target.value)}
                 rows={5}
-                placeholder="Must-include points, style notes, structure guidance…"
+                placeholder="Specific must-include points, section structure, style notes…"
                 disabled={isPending}
               />
             </div>
@@ -233,13 +421,14 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
             <div className="brf-field">
               <label className="brf-label" htmlFor="brf-image-direction">
                 Image Direction
+                <span className="brf-label__hint"> — optional production cue for image treatment</span>
               </label>
               <textarea
                 id="brf-image-direction"
                 className="brf-textarea"
                 value={imageDirection}
                 onChange={(e) => setImageDirection(e.target.value)}
-                rows={3}
+                rows={2}
                 placeholder="Featured image style, subject, mood…"
                 disabled={isPending}
               />
@@ -252,98 +441,102 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
         )}
       </section>
 
-      {/* ══ § C: SOURCES ════════════════════════════════════════════════════ */}
       <section className="brf-section">
-        <h2 className="brf-section__heading">
-          Sources
-          {data.sources.length > 0 && (
-            <span className="brf-section__count">{data.sources.length}</span>
-          )}
-        </h2>
-        <p className="brf-section__note">Read-only — verify sources before approving GPT 1.</p>
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>12</span>
+          <h2 className="brf-section__heading">Supporting Sources</h2>
+        </header>
 
         {data.sources.length === 0 ? (
           <p className="brf-empty">No sources recorded for this brief.</p>
         ) : (
-          <ul className="brf-source-list">
-            {data.sources.map((src) => {
-              const domain = (() => {
-                if (!src.url) return null
-                try { return new URL(src.url).hostname.replace(/^www\./, '') } catch { return null }
-              })()
-              return (
-                <li key={src.id} className="brf-source-item">
-                  <div className="brf-source-item__main">
-                    {src.url ? (
-                      <a
-                        href={src.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="brf-source-item__title"
-                      >
-                        {src.title ?? domain ?? 'Untitled source'}
-                      </a>
-                    ) : (
-                      <span className="brf-source-item__title brf-source-item__title--no-url">
-                        {src.title ?? 'Untitled source'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="brf-source-item__meta">
-                    {domain && <span className="brf-source-item__domain">{domain}</span>}
-                    {src.publisher && src.publisher !== domain && (
-                      <span className="brf-source-item__publisher">{src.publisher}</span>
-                    )}
-                    {src.sourceType && (
-                      <span className="brf-badge brf-badge--source-type">{src.sourceType}</span>
-                    )}
-                    {src.credibilityStatus && (
-                      <span className={`brf-badge brf-badge--cred-${src.credibilityStatus}`}>
-                        {CREDIBILITY_LABELS[src.credibilityStatus] ?? src.credibilityStatus}
-                      </span>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+          <>
+            {/* Credibility summary bar — primary view */}
+            <SourceSummaryBar sources={data.sources} />
+
+            {/* Full source list — secondary, collapsed by default when long */}
+            <details className="brf-disclosure" open={data.sources.length <= 4}>
+              <summary className="brf-disclosure__toggle">
+                {data.sources.length <= 4 ? 'All sources' : `Show all ${data.sources.length} sources`}
+              </summary>
+              <ul className="brf-source-list">
+                {data.sources.map((src) => {
+                  const host = hostname(src.url)
+                  return (
+                    <li key={src.id} className="brf-source-item">
+                      <div className="brf-source-item__main">
+                        {src.url ? (
+                          <a href={src.url} target="_blank" rel="noopener noreferrer" className="brf-source-item__title">
+                            {src.title ?? host ?? 'Untitled source'}
+                          </a>
+                        ) : (
+                          <span className="brf-source-item__title brf-source-item__title--no-url">
+                            {src.title ?? 'Untitled source'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="brf-source-item__meta">
+                        {host && <span className="brf-source-item__domain">{host}</span>}
+                        {src.publisher && src.publisher !== host && (
+                          <span className="brf-source-item__publisher">{src.publisher}</span>
+                        )}
+                        {src.sourceType && (
+                          <span className="brf-badge brf-badge--source-type">{src.sourceType}</span>
+                        )}
+                        {src.credibilityStatus && (
+                          <span className={`brf-badge brf-badge--cred-${src.credibilityStatus}`}>
+                            {CREDIBILITY_LABELS[src.credibilityStatus] ?? src.credibilityStatus}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </details>
+          </>
         )}
       </section>
 
-      {/* ══ § D: CLAIMS ═════════════════════════════════════════════════════ */}
       <section className="brf-section">
-        <h2 className="brf-section__heading">
-          Claims
-          {data.claims.length > 0 && (
-            <span className="brf-section__count">{data.claims.length}</span>
-          )}
-        </h2>
-        <p className="brf-section__note">Read-only — verify claims before approving GPT 1.</p>
+        <header className="brf-section__header">
+          <span className="brf-section__num" aria-hidden>13</span>
+          <h2 className="brf-section__heading">Supporting Claims</h2>
+        </header>
 
         {data.claims.length === 0 ? (
           <p className="brf-empty">No claims recorded for this brief.</p>
         ) : (
-          <ol className="brf-claim-list">
-            {data.claims.map((claim) => (
-              <li key={claim.id} className="brf-claim-item">
-                <p className="brf-claim-item__text">{claim.claimText}</p>
-                <div className="brf-claim-item__meta">
-                  {claim.claimType && (
-                    <span className="brf-badge brf-badge--claim-type">{claim.claimType}</span>
-                  )}
-                  <span className={`brf-badge brf-badge--verification-${claim.verificationStatus}`}>
-                    {VERIFICATION_LABELS[claim.verificationStatus] ?? claim.verificationStatus}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ol>
+          <>
+            {/* Verification summary bar — primary view */}
+            <ClaimSummaryBar claims={data.claims} />
+
+            {/* Full claim list — secondary, collapsed by default when long */}
+            <details className="brf-disclosure" open={data.claims.length <= 5}>
+              <summary className="brf-disclosure__toggle">
+                {data.claims.length <= 5 ? 'All claims' : `Show all ${data.claims.length} claims`}
+              </summary>
+              <ol className="brf-claim-list">
+                {data.claims.map((claim) => (
+                  <li key={claim.id} className="brf-claim-item">
+                    <p className="brf-claim-item__text">{claim.claimText}</p>
+                    <div className="brf-claim-item__meta">
+                      {claim.claimType && (
+                        <span className="brf-badge brf-badge--claim-type">{claim.claimType}</span>
+                      )}
+                      <span className={`brf-badge brf-badge--verification-${claim.verificationStatus}`}>
+                        {VERIFICATION_LABELS[claim.verificationStatus] ?? claim.verificationStatus}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </>
         )}
       </section>
 
-      {/* ══ § E: SAVE / STATUS ══════════════════════════════════════════════ */}
       <section className="brf-section brf-section--actions">
-        {/* Save status feedback */}
         {saveResult && (
           <div
             id="brf-save-status"
@@ -352,32 +545,25 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
             aria-live="polite"
           >
             {saveResult.ok
-              ? '✓ Changes saved successfully.'
+              ? '✓ Brief saved. Review the handoff section before running GPT 2.'
               : `✗ ${saveResult.error ?? 'Save failed. Please try again.'}`}
           </div>
         )}
 
         <div className="brf-actions">
-          <button
-            type="submit"
-            className="brf-btn brf-btn--primary"
-            disabled={isPending}
-          >
-            {isPending ? 'Saving…' : 'Save Changes'}
+          <button type="submit" className="brf-btn brf-btn--primary" disabled={isPending}>
+            {isPending ? 'Saving…' : 'Save Brief'}
           </button>
-
-          <a
-            href={`/admin/content-requests/${data.contentRequestId}`}
-            className="brf-btn brf-btn--ghost"
-          >
+          <a href={`/admin/content-requests/${data.contentRequestId}`} className="brf-btn brf-btn--ghost">
             ← Back to request
           </a>
         </div>
 
-        {/* GPT 2 workflow reminder:
-            GPT 2 should only be triggered after GPT 1 review is saved here. */}
+        {/* GPT 2 pipeline continuation:
+            After saving, return to the request detail page to trigger GPT 2.
+            GPT 2 is triggered there — not from this review page. */}
         <p className="brf-hint">
-          Review and save your changes above before running GPT 2 on the request detail page.
+          Save your edits, then return to the request detail page to run GPT 2 and generate the article draft.
         </p>
       </section>
 
@@ -389,54 +575,59 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const STYLES = `
-  /* ── Form layout ────────────────────────────────────────────────────────── */
   .brf-form {
     display: flex;
     flex-direction: column;
     gap: 0;
+    max-width: 900px;
   }
 
-  /* ── Sections ─────────────────────────────────────────────────────────────── */
   .brf-section {
-    padding: 1.5rem 0;
+    padding: 1.9rem 0;
     border-bottom: 1px solid var(--shelly-color-border, #e0e0e0);
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 1.1rem;
   }
   .brf-section:last-of-type { border-bottom: none; }
-  .brf-section--actions { padding-top: 1.25rem; }
+  .brf-section--actions { padding-top: 1.5rem; gap: 0.75rem; }
+  .brf-section--handoff {
+    background: linear-gradient(180deg, rgba(5, 124, 91, 0.05), rgba(5, 124, 91, 0.01));
+    border: 1px solid rgba(5, 124, 91, 0.2);
+    border-radius: 10px;
+    padding: 1.2rem;
+    margin-top: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
 
-  .brf-section__heading {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 700;
-    color: var(--shelly-color-primary, #1a1a2e);
+  .brf-section__header {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.6rem;
+    margin-bottom: 0.25rem;
   }
-  .brf-section__count {
+  .brf-section__num {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.3rem;
-    height: 1.3rem;
-    padding: 0 0.3rem;
-    border-radius: 99px;
-    background: var(--shelly-color-surface, #eee);
-    font-size: 0.72rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--shelly-color-primary, #1a1a2e);
+    color: #fff;
+    font-size: 0.65rem;
     font-weight: 700;
-    color: #555;
+    flex-shrink: 0;
+    line-height: 1;
   }
-  .brf-section__note {
+  .brf-section__heading {
     margin: 0;
-    font-size: 0.75rem;
-    color: #999;
-    font-style: italic;
+    font-size: 1.12rem;
+    font-weight: 800;
+    color: var(--shelly-color-primary, #1a1a2e);
+    flex: 1;
   }
 
-  /* ── Fields ─────────────────────────────────────────────────────────────── */
   .brf-field {
     display: flex;
     flex-direction: column;
@@ -450,63 +641,161 @@ const STYLES = `
   @media (max-width: 640px) { .brf-row { grid-template-columns: 1fr; } }
 
   .brf-label {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: #555;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #2d2d3d;
     letter-spacing: 0.01em;
   }
   .brf-label__hint {
     font-weight: 400;
-    color: #999;
+    color: #72727e;
     font-style: italic;
+  }
+  .brf-inline-meta {
+    margin: 0;
+    font-size: 0.74rem;
+    color: #6f6f7e;
+  }
+  .brf-readable {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.72;
+    color: #252537;
+    white-space: pre-wrap;
+  }
+  .brf-handoff-note {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.55;
+    color: #2e4f45;
   }
 
   .brf-input, .brf-textarea {
     width: 100%;
-    padding: 0.5rem 0.7rem;
+    padding: 0.65rem 0.8rem;
     border: 1px solid var(--shelly-color-border, #ddd);
-    border-radius: 5px;
-    font-size: 0.875rem;
+    border-radius: 8px;
+    font-size: 0.9rem;
     font-family: inherit;
     color: var(--shelly-color-primary, #1a1a2e);
     background: #fff;
     transition: border-color 0.15s;
     box-sizing: border-box;
     resize: vertical;
+    line-height: 1.55;
   }
+  .brf-textarea--tall { min-height: 130px; }
   .brf-input:focus, .brf-textarea:focus {
     outline: none;
     border-color: var(--shelly-color-accent, #0066cc);
+    box-shadow: 0 0 0 3px rgba(0,102,204,0.1);
   }
   .brf-input:disabled, .brf-textarea:disabled {
     opacity: 0.6;
     background: var(--shelly-color-surface, #f5f5f5);
+    cursor: not-allowed;
   }
 
-  /* ── Handoff meta ────────────────────────────────────────────────────────── */
-  .brf-handoff-meta {
+  .brf-outline-list,
+  .brf-bullet-list {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .brf-outline-item,
+  .brf-bullet-list__item {
+    color: #2b2b3f;
+    line-height: 1.55;
+    font-size: 0.9rem;
+  }
+  .brf-outline-item__heading {
+    margin: 0;
+    font-weight: 700;
+  }
+  .brf-outline-item__desc {
+    margin: 0.2rem 0 0;
+    color: #5b5b71;
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+  .brf-bullet-list--caution .brf-bullet-list__item {
+    color: #6b3d2f;
+  }
+
+  .brf-evidence-bar {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.6rem 0.85rem;
+    background: var(--shelly-color-surface, #f7f7f7);
+    border-radius: 6px;
+    border: 1px solid var(--shelly-color-border, #e5e5e5);
   }
+  .brf-evidence-bar__total {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--shelly-color-primary, #1a1a2e);
+    margin-right: 0.25rem;
+  }
+  .brf-evidence-pip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.45rem;
+    border-radius: 99px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .brf-evidence-pip--cred-high    { background: #e8f5e9; color: #2e7d32; }
+  .brf-evidence-pip--cred-medium  { background: #fff3cd; color: #856404; }
+  .brf-evidence-pip--cred-low     { background: #fce4ec; color: #880e4f; }
+  .brf-evidence-pip--cred-unreviewed { background: #eff3ff; color: #3e5f9f; }
+  .brf-evidence-pip--cred-unknown { background: #f5f5f5; color: #888; border-color: #ddd; }
+  .brf-evidence-pip--verified     { background: #e8f5e9; color: #2e7d32; }
+  .brf-evidence-pip--unverified   { background: #fff3cd; color: #856404; }
+  .brf-evidence-pip--disputed     { background: #fce4ec; color: #880e4f; }
+  .brf-evidence-pip--excluded     { background: #f5f5f5; color: #888; border-color: #ddd; }
 
-  /* ── Source list ─────────────────────────────────────────────────────────── */
+  .brf-disclosure {
+    border: 1px solid var(--shelly-color-border, #e5e5e5);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .brf-disclosure__toggle {
+    display: block;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--shelly-color-accent, #0066cc);
+    background: var(--shelly-color-surface, #f7f7f7);
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+  }
+  .brf-disclosure__toggle::-webkit-details-marker { display: none; }
+  .brf-disclosure__toggle::before { content: '+ '; }
+  details[open] .brf-disclosure__toggle::before { content: '− '; }
+  .brf-disclosure__toggle:hover { background: #efefef; }
+
   .brf-source-list {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0.5rem 0.75rem;
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
   .brf-source-item {
-    padding: 0.65rem 0.85rem;
-    border-radius: 6px;
-    background: var(--shelly-color-surface, #f9f9f9);
+    padding: 0.55rem 0.75rem;
+    border-radius: 5px;
+    background: #fff;
     border: 1px solid var(--shelly-color-border, #eee);
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
   .brf-source-item__main { display: flex; align-items: baseline; gap: 0.5rem; }
   .brf-source-item__title {
@@ -524,47 +813,43 @@ const STYLES = `
     gap: 0.35rem;
     flex-wrap: wrap;
   }
-  .brf-source-item__domain,
-  .brf-source-item__publisher {
-    font-size: 0.72rem;
-    color: #888;
-  }
+  .brf-source-item__domain      { font-size: 0.72rem; color: #888; }
+  .brf-source-item__publisher   { font-size: 0.72rem; color: #aaa; }
 
-  /* ── Claim list ──────────────────────────────────────────────────────────── */
   .brf-claim-list {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0.5rem 0.75rem;
     counter-reset: claim-counter;
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
   .brf-claim-item {
-    padding: 0.65rem 0.85rem 0.65rem 1.75rem;
-    border-radius: 6px;
-    background: var(--shelly-color-surface, #f9f9f9);
+    padding: 0.6rem 0.75rem 0.6rem 1.85rem;
+    border-radius: 5px;
+    background: #fff;
     border: 1px solid var(--shelly-color-border, #eee);
     position: relative;
     counter-increment: claim-counter;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
   .brf-claim-item::before {
     content: counter(claim-counter) ".";
     position: absolute;
     left: 0.6rem;
-    top: 0.75rem;
-    font-size: 0.72rem;
+    top: 0.7rem;
+    font-size: 0.7rem;
     font-weight: 700;
-    color: #aaa;
+    color: #bbb;
   }
   .brf-claim-item__text {
     margin: 0;
     font-size: 0.875rem;
     color: var(--shelly-color-primary, #1a1a2e);
-    line-height: 1.5;
+    line-height: 1.55;
   }
   .brf-claim-item__meta {
     display: flex;
@@ -573,7 +858,6 @@ const STYLES = `
     flex-wrap: wrap;
   }
 
-  /* ── Badges ──────────────────────────────────────────────────────────────── */
   .brf-badge {
     display: inline-flex;
     align-items: center;
@@ -586,6 +870,7 @@ const STYLES = `
     background: var(--shelly-color-surface, #f0f0f0);
     color: #555;
   }
+  .brf-badge--inline { margin-left: auto; flex-shrink: 0; }
   .brf-badge--ready        { background: #e8f5e9; color: #2e7d32; }
   .brf-badge--draft        { background: #fff3cd; color: #856404; }
   .brf-badge--processing   { background: #e3f2fd; color: #1565c0; }
@@ -595,13 +880,14 @@ const STYLES = `
   .brf-badge--cred-high    { background: #e8f5e9; color: #2e7d32; }
   .brf-badge--cred-medium  { background: #fff3cd; color: #856404; }
   .brf-badge--cred-low     { background: #fce4ec; color: #880e4f; }
-  .brf-badge--cred-unknown { background: #f5f5f5; color: #888; }
+  .brf-badge--cred-unreviewed { background: #eff3ff; color: #3e5f9f; }
+  .brf-badge--cred-unknown { background: #f5f5f5; color: #888; border-color: #ddd; }
 
-  .brf-badge--claim-type         { background: #f5f5f5; color: #666; border-color: #ddd; }
+  .brf-badge--claim-type              { background: #f5f5f5; color: #666; border-color: #ddd; }
   .brf-badge--verification-verified   { background: #e8f5e9; color: #2e7d32; }
   .brf-badge--verification-unverified { background: #fff3cd; color: #856404; }
   .brf-badge--verification-disputed   { background: #fce4ec; color: #880e4f; }
-  .brf-badge--verification-excluded   { background: #f5f5f5; color: #888; }
+  .brf-badge--verification-excluded   { background: #f5f5f5; color: #888; border-color: #ddd; }
 
   /* ── Actions ─────────────────────────────────────────────────────────────── */
   .brf-actions {
@@ -614,7 +900,7 @@ const STYLES = `
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.5rem 1.1rem;
+    padding: 0.5rem 1.25rem;
     border-radius: 5px;
     font-size: 0.875rem;
     font-weight: 600;
@@ -625,10 +911,10 @@ const STYLES = `
   }
   .brf-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .brf-btn--primary {
-    background: var(--shelly-color-accent, #0066cc);
+    background: var(--shelly-color-primary, #1a1a2e);
     color: #fff;
   }
-  .brf-btn--primary:hover:not(:disabled) { opacity: 0.85; }
+  .brf-btn--primary:hover:not(:disabled) { opacity: 0.82; }
   .brf-btn--ghost {
     background: var(--shelly-color-surface, #f0f0f0);
     color: var(--shelly-color-primary, #1a1a2e);
@@ -638,25 +924,26 @@ const STYLES = `
 
   /* ── Status feedback ─────────────────────────────────────────────────────── */
   .brf-status {
-    padding: 0.6rem 0.9rem;
+    padding: 0.65rem 1rem;
     border-radius: 5px;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     font-weight: 500;
+    line-height: 1.4;
   }
   .brf-status--ok    { background: #e8f5e9; color: #2e7d32; border: 1px solid #c8e6c9; }
   .brf-status--error { background: #fce4ec; color: #880e4f; border: 1px solid #f8bbd0; }
 
-  /* ── Misc ────────────────────────────────────────────────────────────────── */
   .brf-empty {
     margin: 0;
-    font-size: 0.85rem;
-    color: #999;
+    font-size: 0.88rem;
+    color: #7c7c8e;
     font-style: italic;
   }
   .brf-hint {
     margin: 0;
-    font-size: 0.75rem;
-    color: #aaa;
+    font-size: 0.8rem;
+    color: #6c6c7c;
     font-style: italic;
+    line-height: 1.5;
   }
 `

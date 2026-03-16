@@ -46,6 +46,14 @@ const PHASE_MESSAGES: Record<string, string> = {
 }
 
 function getFriendlyError(result: Extract<TriggerGpt2Result, { ok: false }>): string {
+  if (result.phase === 'openai') {
+    const detail =
+      ('details' in result && typeof result.details === 'string' && result.details.trim().length > 0)
+        ? result.details.trim()
+        : result.error
+    const compact = detail.length > 260 ? `${detail.slice(0, 257)}...` : detail
+    return `AI service error: ${compact}`
+  }
   return PHASE_MESSAGES[result.phase] ?? 'An unexpected error occurred. Try again.'
 }
 
