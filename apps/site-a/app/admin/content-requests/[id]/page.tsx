@@ -431,6 +431,22 @@ function Gpt2Card({
             </span>
           </div>
         )}
+        {latestVersion?.final_approval_status && (
+          <div className="wf-stat">
+            <span className="wf-stat__label">Final approval</span>
+            <span className={`detail-badge detail-badge--approval-${latestVersion.final_approval_status}`}>
+              {latestVersion.final_approval_status.replace('_', ' ')}
+            </span>
+          </div>
+        )}
+        {latestVersion?.publish_job_status && (
+          <div className="wf-stat">
+            <span className="wf-stat__label">Publish queue</span>
+            <span className={`detail-badge detail-badge--publish-${latestVersion.publish_job_status}`}>
+              {latestVersion.publish_job_status}
+            </span>
+          </div>
+        )}
         <div className="wf-stat">
           <span className="wf-stat__label">Created</span>
           <span className="wf-stat__value">{formatDateTime(draft.created_at)}</span>
@@ -460,6 +476,11 @@ function Gpt2Card({
             Updated {formatDateTime(draft.updated_at)}
           </span>
         )}
+        {latestVersion?.publish_job_id && (
+          <span className="wf-pill wf-pill--queue">
+            Queue job: {latestVersion.publish_job_id}
+          </span>
+        )}
       </div>
 
       {/* Primary action: open the GPT 2 review page */}
@@ -484,7 +505,7 @@ function Gpt2Card({
           </Link>
         )}
         <p className="detail-action-row__hint">
-          Review draft content, then assign layout and slot assets before preview.
+          Review draft content, then assign layout and slot assets before preview approval and queueing.
         </p>
       </div>
 
@@ -677,6 +698,18 @@ const STYLES = `
   .detail-badge--version-current  { background: #e8f5e9; color: #2e7d32; }
   .detail-badge--version-archived { background: #f5f5f5; color: #888; }
 
+  .detail-badge--approval-approved           { background: #e8f5e9; color: #2e7d32; }
+  .detail-badge--approval-revision_requested { background: #fff3e0; color: #e65100; }
+  .detail-badge--approval-rejected           { background: #fce4ec; color: #880e4f; }
+  .detail-badge--approval-pending            { background: #e3f2fd; color: #1565c0; }
+
+  .detail-badge--publish-queued    { background: #e3f2fd; color: #1565c0; }
+  .detail-badge--publish-running   { background: #fff3e0; color: #e65100; }
+  .detail-badge--publish-completed { background: #e8f5e9; color: #2e7d32; }
+  .detail-badge--publish-failed    { background: #fce4ec; color: #880e4f; }
+  .detail-badge--publish-cancelled { background: #f5f5f5; color: #666; }
+  .detail-badge--publish-skipped   { background: #f3e5f5; color: #6a1b9a; }
+
   /* в”Ђв”Ђ Target sites в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
   .detail-targets { display: flex; flex-direction: column; gap: 0.5rem; }
   .detail-target-card {
@@ -749,6 +782,7 @@ const STYLES = `
   .wf-pill--image   { background: #e8f5e9; color: #2e7d32; }
   .wf-pill--unknown { background: #f5f5f5; color: #888; }
   .wf-pill--muted   { background: #f5f5f5; color: #999; font-weight: 400; }
+  .wf-pill--queue   { background: #ecf4ff; color: #1a4f8a; }
 
   /* в”Ђв”Ђ Action row в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
   .detail-action-row {

@@ -32,6 +32,12 @@ interface PreviewContext {
   draftStatus: string
   title: string
   layoutKey: string | null
+  finalApprovalStatus: 'pending' | 'approved' | 'rejected' | 'revision_requested' | null
+  finalApprovalAt: string | null
+  finalApprovalNotes: string | null
+  publishJobId: string | null
+  publishJobStatus: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped' | null
+  publishJobCreatedAt: string | null
 }
 
 export type FinalPreviewFetchResult =
@@ -82,6 +88,21 @@ interface AssetRow {
   mime_type: string
   width_px: number | null
   height_px: number | null
+}
+
+interface ApprovalRow {
+  approval_status: 'pending' | 'approved' | 'rejected' | 'revision_requested'
+  decision_notes: string | null
+  requested_changes: string | null
+  approved_at: string | null
+  rejected_at: string | null
+  created_at: string
+}
+
+interface PublishJobRow {
+  id: string
+  job_status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped'
+  created_at: string
 }
 
 function makeClient() {
@@ -463,6 +484,46 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
     draftStatus: draftResult.data.draft_status as string,
     title: versionRow.title as string,
     layoutKey: (versionRow.layout_key_snap as string | null) ?? null,
+    finalApprovalStatus: null,
+    finalApprovalAt: null,
+    finalApprovalNotes: null,
+    publishJobId: null,
+    publishJobStatus: null,
+    publishJobCreatedAt: null,
+  }
+
+  const [latestApprovalResult, latestPublishJobResult] = await Promise.all([
+    supabase
+      .from('approvals')
+      .select('approval_status, decision_notes, requested_changes, approved_at, rejected_at, created_at')
+      .eq('article_draft_id', draftId)
+      .eq('approval_stage', 'final')
+      .order('created_at', { ascending: false })
+      .limit(1),
+    supabase
+      .from('publish_jobs')
+      .select('id, job_status, created_at')
+      .eq('article_draft_id', draftId)
+      .order('created_at', { ascending: false })
+      .limit(1),
+  ])
+
+  const latestApproval = (latestApprovalResult.data?.[0] ?? null) as ApprovalRow | null
+  if (latestApproval) {
+    context.finalApprovalStatus = latestApproval.approval_status
+    context.finalApprovalAt = latestApproval.approved_at
+      ?? latestApproval.rejected_at
+      ?? latestApproval.created_at
+    context.finalApprovalNotes = latestApproval.decision_notes
+      ?? latestApproval.requested_changes
+      ?? null
+  }
+
+  const latestPublishJob = (latestPublishJobResult.data?.[0] ?? null) as PublishJobRow | null
+  if (latestPublishJob) {
+    context.publishJobId = latestPublishJob.id
+    context.publishJobStatus = latestPublishJob.job_status
+    context.publishJobCreatedAt = latestPublishJob.created_at
   }
 
   const selectedLayoutId =

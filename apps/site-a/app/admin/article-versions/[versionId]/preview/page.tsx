@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { ArticleRenderer } from '@shelly/rendering'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
 import { fetchFinalPreviewData } from '@/lib/admin/final-preview'
+import { FinalApprovalPanel } from './FinalApprovalPanel'
 
 export const dynamic = 'force-dynamic'
 
@@ -101,6 +102,17 @@ export default async function FinalPreviewPage({ params }: PageProps) {
           <p>The draft exists, but preview inputs are incomplete.</p>
         </section>
       )}
+
+      <FinalApprovalPanel
+        versionId={context.versionId}
+        draftStatus={context.draftStatus}
+        finalApprovalStatus={context.finalApprovalStatus}
+        finalApprovalAt={context.finalApprovalAt}
+        finalApprovalNotes={context.finalApprovalNotes}
+        publishJobId={context.publishJobId}
+        publishJobStatus={context.publishJobStatus}
+        publishJobCreatedAt={context.publishJobCreatedAt}
+      />
 
       <style>{PAGE_STYLES}</style>
     </>
@@ -221,6 +233,130 @@ const PAGE_STYLES = `
     border-radius: 8px;
     background: #fff;
     padding: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .fp-approval {
+    border: 1px solid #c8d2df;
+    background: #f7fafc;
+    border-radius: 8px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .fp-approval h2 {
+    margin: 0;
+    font-size: 1rem;
+    color: #1b2f41;
+  }
+
+  .fp-approval p {
+    margin: 0;
+    color: #365062;
+    font-size: 0.88rem;
+  }
+
+  .fp-approval__status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 0.65rem;
+  }
+
+  .fp-approval__status-grid > div {
+    background: #fff;
+    border: 1px solid #dde5ec;
+    border-radius: 6px;
+    padding: 0.45rem 0.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .fp-approval__label {
+    font-size: 0.73rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: 700;
+    color: #6c7f8e;
+  }
+
+  .fp-approval__value {
+    font-size: 0.85rem;
+    color: #1f3342;
+  }
+
+  .fp-approval__code {
+    font-size: 0.75rem;
+    color: #2f4f62;
+    background: #eef3f8;
+    border-radius: 4px;
+    padding: 0.1rem 0.3rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .fp-approval__previous-note {
+    background: #fff;
+    border: 1px solid #dde5ec;
+    border-radius: 6px;
+    padding: 0.5rem;
+  }
+
+  .fp-approval__notes {
+    min-height: 90px;
+    border: 1px solid #bdd0df;
+    border-radius: 6px;
+    padding: 0.55rem 0.65rem;
+    font: inherit;
+    color: #1f3342;
+    resize: vertical;
+    background: #fff;
+  }
+
+  .fp-approval__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .fp-btn--approve {
+    background: #1e6a5c;
+    border-color: #1e6a5c;
+    color: #fff;
+  }
+
+  .fp-btn--revise {
+    background: #fff;
+    border-color: #a26407;
+    color: #a26407;
+  }
+
+  .fp-btn--reject {
+    background: #fff;
+    border-color: #a12f2f;
+    color: #a12f2f;
+  }
+
+  .fp-approval__message {
+    margin: 0;
+    border-radius: 6px;
+    padding: 0.55rem 0.65rem;
+    font-size: 0.84rem;
+  }
+
+  .fp-approval__message--ok {
+    background: #e8f5ee;
+    border: 1px solid #b5dbc5;
+    color: #22593f;
+  }
+
+  .fp-approval__message--error {
+    background: #fdeeee;
+    border: 1px solid #f0caca;
+    color: #7d2f2f;
   }
 
   .fp-error {

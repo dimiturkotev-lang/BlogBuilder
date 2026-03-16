@@ -122,6 +122,24 @@ export interface VersionDetail {
   body_block_count: number | null
   has_featured_image_plan: boolean
   version_notes: string | null
+  final_approval_status: 'pending' | 'approved' | 'rejected' | 'revision_requested' | null
+  final_approval_at: string | null
+  publish_job_id: string | null
+  publish_job_status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped' | null
+  publish_job_created_at: string | null
+  created_at: string
+}
+
+interface FinalApprovalRow {
+  approval_status: 'pending' | 'approved' | 'rejected' | 'revision_requested'
+  approved_at: string | null
+  rejected_at: string | null
+  created_at: string
+}
+
+interface PublishJobRow {
+  id: string
+  job_status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped'
   created_at: string
 }
 
@@ -323,12 +341,31 @@ export async function fetchRequestDetail(id: string): Promise<RequestDetailResul
   let latestVersion: VersionDetail | null = null
   const draftRow = draftResult.data?.[0] ?? null
   if (draftRow) {
-    const { data: versionRows } = await supabase
-      .from('article_versions')
-      .select('id, version_number, version_status, title, slug, excerpt, seo_title, seo_description, seo_keywords, body_structured, featured_image_plan, version_notes, created_at')
-      .eq('article_draft_id', draftRow.id)
-      .order('version_number', { ascending: false })
-      .limit(1)
+    const [versionResult, approvalResult, publishResult] = await Promise.all([
+      supabase
+        .from('article_versions')
+        .select('id, version_number, version_status, title, slug, excerpt, seo_title, seo_description, seo_keywords, body_structured, featured_image_plan, version_notes, created_at')
+        .eq('article_draft_id', draftRow.id)
+        .order('version_number', { ascending: false })
+        .limit(1),
+      supabase
+        .from('approvals')
+        .select('approval_status, approved_at, rejected_at, created_at')
+        .eq('article_draft_id', draftRow.id)
+        .eq('approval_stage', 'final')
+        .order('created_at', { ascending: false })
+        .limit(1),
+      supabase
+        .from('publish_jobs')
+        .select('id, job_status, created_at')
+        .eq('article_draft_id', draftRow.id)
+        .order('created_at', { ascending: false })
+        .limit(1),
+    ])
+
+    const versionRows = versionResult.data
+    const latestApproval = (approvalResult.data?.[0] ?? null) as FinalApprovalRow | null
+    const latestPublish = (publishResult.data?.[0] ?? null) as PublishJobRow | null
 
     const versionData = versionRows?.[0] ?? null
     if (versionData) {
@@ -345,6 +382,11 @@ export async function fetchRequestDetail(id: string): Promise<RequestDetailResul
         body_block_count: countBodyBlocks(versionData.body_structured),
         has_featured_image_plan: !!versionData.featured_image_plan,
         version_notes: versionData.version_notes as string | null,
+        final_approval_status: latestApproval?.approval_status ?? null,
+        final_approval_at: latestApproval?.approved_at ?? latestApproval?.rejected_at ?? latestApproval?.created_at ?? null,
+        publish_job_id: latestPublish?.id ?? null,
+        publish_job_status: latestPublish?.job_status ?? null,
+        publish_job_created_at: latestPublish?.created_at ?? null,
         created_at: versionData.created_at as string,
       }
     }
