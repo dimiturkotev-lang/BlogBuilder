@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { useMemo, useRef, useState, useTransition } from 'react'
 import {
   uploadImageAsset,
-  type UploadImageAssetResult,
   type UploadedImageAssetSummary,
 } from '@/app/admin/actions/upload-image-asset'
 
@@ -18,6 +17,33 @@ interface SiteOption {
 interface UploadImageAssetFormProps {
   sites: SiteOption[]
 }
+
+type UploadRowStatus =
+  | 'queued'
+  | 'uploading'
+  | 'success'
+  | 'failed-validation'
+  | 'failed-upload'
+  | 'failed-asset-record'
+  | 'failed-auth'
+  | 'failed-db'
+
+interface UploadRow {
+  fileName: string
+  mimeType: string
+  fileSizeBytes: number
+  status: UploadRowStatus
+  message: string
+  asset: UploadedImageAssetSummary | null
+}
+
+interface UploadSummary {
+  total: number
+  success: number
+  failed: number
+}
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024
 
 function formatBytes(value: number | null): string {
   if (!value || value <= 0) return 'Unknown'
@@ -35,85 +61,214 @@ function formatTimestamp(value: string): string {
 export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [altText, setAltText] = useState('')
   const [caption, setCaption] = useState('')
   const [siteId, setSiteId] = useState('')
 
-  const [result, setResult] = useState<UploadImageAssetResult | null>(null)
-  const [uploadedAsset, setUploadedAsset] = useState<UploadedImageAssetSummary | null>(null)
+  const [uploadRows, setUploadRows] = useState<UploadRow[]>([])
+  const [summary, setSummary] = useState<UploadSummary | null>(null)
   const [isPending, startTransition] = useTransition()
 
   const activeSites = useMemo(() => sites.filter((site) => site.status === 'active'), [sites])
 
   function onFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null
-    setSelectedFile(file)
-    setResult(null)
+    const files = Array.from(event.target.files ?? [])
+    setSelectedFiles(files)
+    setUploadRows([])
+    setSummary(null)
+  }
+
+  function statusLabel(status: UploadRowStatus): string {
+    if (status === 'queued') return 'Queued'
+    if (status === 'uploading') return 'Uploading'
+    if (status === 'success') return 'Uploaded successfully'
+    if (status === 'failed-upload') return 'Failed upload'
+    if (status === 'failed-asset-record') return 'Failed asset record creation'
+    if (status === 'failed-validation') return 'Failed validation'
+    if (status === 'failed-auth') return 'Failed authentication'
+    return 'Failed database step'
+  }
+
+  function rowStatusFromPhase(phase: 'auth' | 'validation' | 'upload' | 'db'): UploadRowStatus {
+    if (phase === 'auth') return 'failed-auth'
+    if (phase === 'validation') return 'failed-validation'
+    if (phase === 'upload') return 'failed-upload'
+    return 'failed-asset-record'
+  }
+
+  function rowClassName(status: UploadRowStatus): string {
+    if (status === 'success') return 'au-file-status au-file-status--ok'
+    if (status === 'uploading' || status === 'queued') return 'au-file-status au-file-status--pending'
+    return 'au-file-status au-file-status--error'
   }
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setResult(null)
 
-    if (!selectedFile) {
-      setUploadedAsset(null)
-      setResult({ ok: false, error: 'Please choose an image file before uploading.', phase: 'validation' })
+    if (selectedFiles.length === 0) {
+      setUploadRows([
+        {
+          fileName: '(no files selected)',
+          mimeType: '',
+          fileSizeBytes: 0,
+          status: 'failed-validation',
+          message: 'Please choose one or more image files before uploading.',
+          asset: null,
+        },
+      ])
+      setSummary({ total: 0, success: 0, failed: 0 })
       return
     }
 
-    if (!selectedFile.type.startsWith('image/')) {
-      setUploadedAsset(null)
-      setResult({ ok: false, error: 'Only image files are supported in this MVP upload flow.', phase: 'validation' })
-      return
-    }
+    const initialRows: UploadRow[] = selectedFiles.map((file) => ({
+      fileName: file.name,
+      mimeType: file.type,
+      fileSizeBytes: file.size,
+      status: 'queued',
+      message: 'Queued for upload.',
+      asset: null,
+    }))
+
+    setUploadRows(initialRows)
+    setSummary(null)
 
     startTransition(async () => {
-      const nextResult = await uploadImageAsset({
-        file: selectedFile,
-        altText,
-        caption,
-        siteId,
-      })
+      const nextRows = [...initialRows]
 
-      setResult(nextResult)
-      if (!nextResult.ok) {
-        setUploadedAsset(null)
-        return
+      // Multi-file handling happens here: each file uploads independently so one failure does not block others.
+      for (let idx = 0; idx < selectedFiles.length; idx += 1) {
+        const file = selectedFiles[idx]
+
+        if (!file.type || !file.type.startsWith('image/')) {
+          nextRows[idx] = {
+            ...nextRows[idx],
+            status: 'failed-validation',
+            message: 'Only image files are supported in this MVP upload flow.',
+            asset: null,
+          }
+          setUploadRows([...nextRows])
+          continue
+        }
+
+        if (file.size <= 0) {
+          nextRows[idx] = {
+            ...nextRows[idx],
+            status: 'failed-validation',
+            message: 'Uploaded image is empty.',
+            asset: null,
+          }
+          setUploadRows([...nextRows])
+          continue
+        }
+
+        if (file.size > MAX_FILE_BYTES) {
+          nextRows[idx] = {
+            ...nextRows[idx],
+            status: 'failed-validation',
+            message: 'Image exceeds the 10MB upload limit.',
+            asset: null,
+          }
+          setUploadRows([...nextRows])
+          continue
+        }
+
+        nextRows[idx] = {
+          ...nextRows[idx],
+          status: 'uploading',
+          message: 'Uploading to storage and creating asset record...',
+        }
+        setUploadRows([...nextRows])
+
+        let fileResult: Awaited<ReturnType<typeof uploadImageAsset>>
+        try {
+          // Reuse existing single-upload server flow (storage upload + createAssetFromStorageRecord) per file.
+          fileResult = await uploadImageAsset({
+            file,
+            altText,
+            caption,
+            siteId,
+          })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Unexpected client-side action failure.'
+          nextRows[idx] = {
+            ...nextRows[idx],
+            status: 'failed-db',
+            message,
+            asset: null,
+          }
+          setUploadRows([...nextRows])
+          continue
+        }
+
+        if (fileResult.ok) {
+          nextRows[idx] = {
+            ...nextRows[idx],
+            status: 'success',
+            message: 'Uploaded successfully.',
+            asset: fileResult.asset,
+          }
+          setUploadRows([...nextRows])
+          continue
+        }
+
+        nextRows[idx] = {
+          ...nextRows[idx],
+          status: rowStatusFromPhase(fileResult.phase),
+          message: fileResult.error,
+          asset: null,
+        }
+        setUploadRows([...nextRows])
       }
 
-      setUploadedAsset(nextResult.asset)
-      setSelectedFile(null)
-      setAltText('')
-      setCaption('')
+      const successCount = nextRows.filter((row) => row.status === 'success').length
+      setSummary({
+        total: nextRows.length,
+        success: successCount,
+        failed: nextRows.length - successCount,
+      })
+
+      // Future metadata batching can attach here after per-file upload records are available.
+      setSelectedFiles([])
       if (fileInputRef.current) fileInputRef.current.value = ''
     })
   }
+
+  const uploadedAssets = uploadRows
+    .filter((row) => row.asset !== null)
+    .map((row) => row.asset as UploadedImageAssetSummary)
 
   return (
     <div className="au-shell">
       <form className="au-form" onSubmit={onSubmit} noValidate>
         <section className="au-section">
-          <h2 className="au-heading">Upload Image</h2>
+          <h2 className="au-heading">Bulk Image Upload</h2>
           <p className="au-subtext">
-            Upload an image to Supabase Storage, then create a matching `assets` record used by layout slot assignment.
+            Select one or more images to upload to Supabase Storage and create matching `assets` records in one run.
           </p>
 
           <div className="au-field">
-            <label htmlFor="asset-file" className="au-label">Image file</label>
+            <label htmlFor="asset-file" className="au-label">Image files</label>
             <input
               ref={fileInputRef}
               id="asset-file"
               name="asset-file"
               type="file"
               accept="image/*"
+              multiple
               onChange={onFileChange}
               disabled={isPending}
               className="au-input-file"
               required
             />
-            <p className="au-help">Allowed: image files only. Max size: 10MB.</p>
+            <p className="au-help">Allowed: image files only. Max size per file: 10MB.</p>
           </div>
+
+          {selectedFiles.length > 0 ? (
+            <p className="au-help">
+              Selected {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'}.
+            </p>
+          ) : null}
 
           <div className="au-field">
             <label htmlFor="asset-alt" className="au-label">Alt text</label>
@@ -161,18 +316,17 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
         </section>
 
         <section className="au-section">
-          <h2 className="au-heading">Submit</h2>
-          {result && (
-            <p className={`au-feedback ${result.ok ? 'au-feedback--ok' : 'au-feedback--error'}`} role="status" aria-live="polite">
-              {result.ok
-                ? 'Upload complete. The asset is now available to assign in Layout and Assets.'
-                : `Upload failed (${result.phase}): ${result.error}`}
+          <h2 className="au-heading">Run Upload</h2>
+
+          {summary ? (
+            <p className={`au-feedback ${summary.failed === 0 ? 'au-feedback--ok' : 'au-feedback--error'}`} role="status" aria-live="polite">
+              Completed {summary.total} file{summary.total === 1 ? '' : 's'}: {summary.success} succeeded, {summary.failed} failed.
             </p>
-          )}
+          ) : null}
 
           <div className="au-actions">
             <button type="submit" className="au-btn au-btn--primary" disabled={isPending}>
-              {isPending ? 'Uploading...' : 'Upload image'}
+              {isPending ? 'Uploading...' : 'Upload selected images'}
             </button>
             <Link href="/admin/assets" className="au-btn au-btn--ghost">
               Open asset library
@@ -185,37 +339,42 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
       </form>
 
       <section className="au-section au-section--summary" aria-live="polite">
-        <h2 className="au-heading">Uploaded Asset Summary</h2>
-        {!uploadedAsset ? (
-          <p className="au-subtext">No upload yet.</p>
+        <h2 className="au-heading">Per-file Upload Status</h2>
+        {uploadRows.length === 0 ? (
+          <p className="au-subtext">No upload run yet.</p>
         ) : (
           <>
-            <p className="au-subtext">
-              Confirmed in `assets` with status <strong>{uploadedAsset.assetStatus}</strong>. This ID can be selected in the Layout and Assets slot picker.
-            </p>
-            {/*
-             * Next-step integration point:
-             * the Layout and Assets slot picker already reads active image assets,
-             * so this uploaded ID is immediately selectable there.
-             */}
-            <dl className="au-summary-grid">
-              <div><dt>Asset ID</dt><dd>{uploadedAsset.id}</dd></div>
-              <div><dt>File</dt><dd>{uploadedAsset.fileName}</dd></div>
-              <div><dt>MIME type</dt><dd>{uploadedAsset.mimeType ?? 'Unknown'}</dd></div>
-              <div><dt>Size</dt><dd>{formatBytes(uploadedAsset.fileSizeBytes)}</dd></div>
-              <div><dt>Dimensions</dt><dd>{uploadedAsset.widthPx && uploadedAsset.heightPx ? `${uploadedAsset.widthPx}x${uploadedAsset.heightPx}` : 'Unknown'}</dd></div>
-              <div><dt>Storage bucket</dt><dd>{uploadedAsset.storageBucket}</dd></div>
-              <div><dt>Storage path</dt><dd>{uploadedAsset.storagePath}</dd></div>
-              <div><dt>Created at</dt><dd>{formatTimestamp(uploadedAsset.createdAt)}</dd></div>
-              <div><dt>Alt text</dt><dd>{uploadedAsset.altText ?? '(none)'}</dd></div>
-              <div><dt>Caption</dt><dd>{uploadedAsset.caption ?? '(none)'}</dd></div>
-            </dl>
+            <div className="au-file-list">
+              {uploadRows.map((row, index) => (
+                <article key={`${row.fileName}-${row.fileSizeBytes}-${index}`} className="au-file-card">
+                  <p className="au-file-name">{row.fileName}</p>
+                  <p className="au-file-meta">
+                    {row.mimeType || 'Unknown MIME'} | {formatBytes(row.fileSizeBytes)}
+                  </p>
+                  <p className={rowClassName(row.status)}>{statusLabel(row.status)}</p>
+                  <p className="au-file-message">{row.message}</p>
+                  {row.asset ? (
+                    <p className="au-file-meta">
+                      Asset ID: {row.asset.id} | Created: {formatTimestamp(row.asset.createdAt)}
+                    </p>
+                  ) : null}
+                </article>
+              ))}
+            </div>
 
-            {uploadedAsset.publicUrl && (
-              <div className="au-preview-wrap">
-                <img src={uploadedAsset.publicUrl} alt={uploadedAsset.altText ?? uploadedAsset.fileName} className="au-preview" />
-              </div>
-            )}
+            {uploadedAssets.length > 0 ? (
+              <>
+                <p className="au-subtext">
+                  Successful uploads are now active in `assets` and immediately selectable in layout assignment flows.
+                </p>
+
+                <dl className="au-summary-grid">
+                  <div><dt>Successful assets</dt><dd>{uploadedAssets.length}</dd></div>
+                  <div><dt>Latest asset ID</dt><dd>{uploadedAssets[uploadedAssets.length - 1]?.id ?? '(none)'}</dd></div>
+                  <div><dt>Latest file</dt><dd>{uploadedAssets[uploadedAssets.length - 1]?.fileName ?? '(none)'}</dd></div>
+                </dl>
+              </>
+            ) : null}
 
             <p>
               <Link href="/admin/assets" className="au-link">Open Asset Library to verify this upload</Link>
@@ -394,6 +553,62 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
           height: auto;
           max-height: 320px;
           object-fit: contain;
+        }
+
+        .au-file-list {
+          display: flex;
+          flex-direction: column;
+          gap: 0.6rem;
+        }
+
+        .au-file-card {
+          border: 1px solid #e6e6e6;
+          border-radius: 6px;
+          padding: 0.55rem 0.65rem;
+          background: #fff;
+          display: flex;
+          flex-direction: column;
+          gap: 0.25rem;
+        }
+
+        .au-file-name {
+          margin: 0;
+          font-size: 0.88rem;
+          font-weight: 600;
+          color: #222;
+          overflow-wrap: anywhere;
+        }
+
+        .au-file-meta {
+          margin: 0;
+          color: #666;
+          font-size: 0.79rem;
+          overflow-wrap: anywhere;
+        }
+
+        .au-file-status {
+          margin: 0;
+          font-size: 0.8rem;
+          font-weight: 600;
+        }
+
+        .au-file-status--ok {
+          color: #1a5724;
+        }
+
+        .au-file-status--pending {
+          color: #775700;
+        }
+
+        .au-file-status--error {
+          color: #8f2323;
+        }
+
+        .au-file-message {
+          margin: 0;
+          color: #3d3d3d;
+          font-size: 0.8rem;
+          overflow-wrap: anywhere;
         }
 
         .au-link {

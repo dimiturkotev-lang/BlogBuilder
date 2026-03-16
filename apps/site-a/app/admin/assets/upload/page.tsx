@@ -25,9 +25,9 @@ export default async function AdminAssetUploadPage() {
       </nav>
 
       <header className="au-header">
-        <h1 className="au-title">Upload Editorial Image Asset</h1>
+        <h1 className="au-title">Upload Editorial Image Assets</h1>
         <p className="au-meta">
-          Phase 6 MVP: upload image files into storage and create matching `assets` records for later slot assignment.
+          Phase 7 MVP: bulk upload image files into storage and create matching `assets` records for faster editorial ingestion.
         </p>
       </header>
 

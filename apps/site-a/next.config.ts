@@ -18,6 +18,14 @@ const nextConfig: NextConfig = {
     ]
   },
 
+  experimental: {
+    // Asset uploads use a server action that receives File payloads.
+    // Raise the request body cap above the 10MB per-file MVP limit.
+    serverActions: {
+      bodySizeLimit: '25mb',
+    },
+  },
+
   async rewrites() {
     return [
       // Some browsers still probe /favicon.ico directly even with metadata icons.

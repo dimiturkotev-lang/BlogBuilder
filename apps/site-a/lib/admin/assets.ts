@@ -58,6 +58,34 @@ interface SiteLookupRow {
   name: string | null
 }
 
+export type AssetLibraryMimeFilter = 'all' | 'images'
+export type AssetLibrarySort = 'newest' | 'oldest' | 'file_name'
+export type AssetLibraryUsageFilter = 'all' | 'used' | 'unused'
+
+export interface FetchAssetLibraryOptions {
+  search?: string | null
+  site?: string | null
+  mime?: string | null
+  sort?: string | null
+  usage?: string | null
+  limit?: number | null
+}
+
+export interface AssetLibraryQueryState {
+  search: string
+  site: string
+  mime: AssetLibraryMimeFilter
+  sort: AssetLibrarySort
+  usage: AssetLibraryUsageFilter
+  limit: number
+}
+
+export interface AssetLibrarySiteOption {
+  id: string
+  slug: string
+  label: string
+}
+
 export interface AssetLibraryItem {
   id: string
   fileName: string
@@ -74,13 +102,20 @@ export interface AssetLibraryItem {
   heightPx: number | null
   createdAt: string
   updatedAt: string
+  siteId: string | null
   siteLabel: string | null
   siteSlug: string | null
   publicUrl: string | null
+  isUsed: boolean | null
 }
 
 export type FetchAssetLibraryResult =
-  | { ok: true; assets: AssetLibraryItem[] }
+  | {
+    ok: true
+    assets: AssetLibraryItem[]
+    appliedQuery: AssetLibraryQueryState
+    siteOptions: AssetLibrarySiteOption[]
+  }
   | { ok: false; error: string }
 
 export interface AssetDetailItem {
@@ -243,6 +278,94 @@ function normalizeBlockRoot(bodyStructured: unknown): unknown[] {
   if (Array.isArray(root.blocks)) return root.blocks
   if (Array.isArray(root.sections)) return root.sections
   return []
+}
+
+function extractAssignedAssetIds(bodyStructured: unknown): string[] {
+  const blocks = normalizeBlockRoot(bodyStructured)
+  const ids = new Set<string>()
+
+  for (const raw of blocks) {
+    const block = asObject(raw)
+    if (!block || block.type !== 'image') continue
+
+    const data = asObject(block.data)
+    if (!data) continue
+
+    const assignedAssetId = typeof data.asset_id === 'string' ? data.asset_id.trim() : ''
+    if (assignedAssetId) ids.add(assignedAssetId)
+  }
+
+  return Array.from(ids)
+}
+
+function normalizeAssetLibrarySort(value: string | null | undefined): AssetLibrarySort {
+  if (value === 'oldest') return 'oldest'
+  if (value === 'file_name') return 'file_name'
+  return 'newest'
+}
+
+function normalizeAssetLibraryMime(value: string | null | undefined): AssetLibraryMimeFilter {
+  if (value === 'images') return 'images'
+  return 'all'
+}
+
+function normalizeAssetLibraryUsage(value: string | null | undefined): AssetLibraryUsageFilter {
+  if (value === 'used') return 'used'
+  if (value === 'unused') return 'unused'
+  return 'all'
+}
+
+function normalizeAssetLibraryLimit(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 500
+  const rounded = Math.round(value)
+  if (rounded < 50) return 50
+  if (rounded > 1000) return 1000
+  return rounded
+}
+
+function buildAssetLibraryQueryState(options?: FetchAssetLibraryOptions): AssetLibraryQueryState {
+  const search = typeof options?.search === 'string' ? options.search.trim() : ''
+  const site = typeof options?.site === 'string' ? options.site.trim() : ''
+
+  return {
+    search,
+    site,
+    mime: normalizeAssetLibraryMime(options?.mime),
+    sort: normalizeAssetLibrarySort(options?.sort),
+    usage: normalizeAssetLibraryUsage(options?.usage),
+    limit: normalizeAssetLibraryLimit(options?.limit ?? null),
+  }
+}
+
+async function collectUsedAssetIds(params: {
+  supabase: NonNullable<ReturnType<typeof makeClient>>
+  candidateAssetIds: string[]
+}): Promise<Set<string>> {
+  const candidateSet = new Set<string>(params.candidateAssetIds)
+  if (candidateSet.size === 0) return new Set<string>()
+
+  // Current usage contract: parse image blocks in article_versions.body_structured.
+  const { data, error } = await params.supabase
+    .from('article_versions')
+    .select('body_structured')
+    .order('created_at', { ascending: false })
+    .limit(1000)
+
+  if (error) {
+    return new Set<string>()
+  }
+
+  const used = new Set<string>()
+  for (const row of data ?? []) {
+    for (const assetId of extractAssignedAssetIds((row as { body_structured: unknown }).body_structured)) {
+      if (!candidateSet.has(assetId)) continue
+      used.add(assetId)
+    }
+
+    if (used.size === candidateSet.size) break
+  }
+
+  return used
 }
 
 function extractAssetUsageSlotKeys(bodyStructured: unknown, assetId: string): string[] {
@@ -446,14 +569,17 @@ export async function createAssetFromStorageRecord(params: {
  * Read-side helper for the central admin asset library page.
  * Queries the assets table once, then enriches rows with site labels and public URLs.
  */
-export async function fetchAssetLibrary(): Promise<FetchAssetLibraryResult> {
+export async function fetchAssetLibrary(options?: FetchAssetLibraryOptions): Promise<FetchAssetLibraryResult> {
   const supabase = makeClient()
   if (!supabase) {
     return { ok: false, error: 'Missing server environment variables.' }
   }
 
-  // Central asset-library query used by /admin/assets.
-  const { data: assetRows, error: assetError } = await supabase
+  const queryState = buildAssetLibraryQueryState(options)
+
+  // Search/filter query logic for /admin/assets lives in this fetch helper.
+  // Searchable contract in Phase 7: file_name, alt_text, caption.
+  let assetsQuery = supabase
     .from('assets')
     .select(`
       id,
@@ -473,8 +599,33 @@ export async function fetchAssetLibrary(): Promise<FetchAssetLibraryResult> {
       created_at,
       updated_at
     `)
-    .order('created_at', { ascending: false })
-    .limit(500)
+
+  if (queryState.search) {
+    const searchValue = `%${queryState.search}%`
+    assetsQuery = assetsQuery.or(
+      [
+        `file_name.ilike.${searchValue}`,
+        `alt_text.ilike.${searchValue}`,
+        `caption.ilike.${searchValue}`,
+      ].join(','),
+    )
+  }
+
+  if (queryState.mime === 'images') {
+    assetsQuery = assetsQuery.or('mime_type.ilike.image/%,asset_type.eq.image')
+  }
+
+  if (queryState.sort === 'oldest') {
+    assetsQuery = assetsQuery.order('created_at', { ascending: true })
+  } else if (queryState.sort === 'file_name') {
+    assetsQuery = assetsQuery
+      .order('file_name', { ascending: true })
+      .order('created_at', { ascending: false })
+  } else {
+    assetsQuery = assetsQuery.order('created_at', { ascending: false })
+  }
+
+  const { data: assetRows, error: assetError } = await assetsQuery.limit(queryState.limit)
 
   if (assetError) {
     return { ok: false, error: `Failed to load assets: ${assetError.message}` }
@@ -483,6 +634,7 @@ export async function fetchAssetLibrary(): Promise<FetchAssetLibraryResult> {
   const { data: siteRows, error: sitesError } = await supabase
     .from('sites')
     .select('id, slug, name')
+    .order('name', { ascending: true })
 
   if (sitesError) {
     return { ok: false, error: `Failed to load site metadata: ${sitesError.message}` }
@@ -490,12 +642,18 @@ export async function fetchAssetLibrary(): Promise<FetchAssetLibraryResult> {
 
   const sitesById = new Map<string, SiteLookupRow>()
   const sitesBySlug = new Map<string, SiteLookupRow>()
+  const siteOptions: AssetLibrarySiteOption[] = []
   for (const row of (siteRows ?? []) as SiteLookupRow[]) {
     sitesById.set(row.id, row)
     sitesBySlug.set(row.slug, row)
+    siteOptions.push({
+      id: row.id,
+      slug: row.slug,
+      label: row.name ?? row.slug,
+    })
   }
 
-  const assets: AssetLibraryItem[] = (assetRows ?? []).map((row) => {
+  const allAssets: AssetLibraryItem[] = (assetRows ?? []).map((row) => {
     const metadata = row.metadata as Record<string, unknown> | null
     const siteId = siteIdFromMetadata(metadata)
     const siteSlug = siteSlugFromMetadata(metadata)
@@ -527,13 +685,43 @@ export async function fetchAssetLibrary(): Promise<FetchAssetLibraryResult> {
       heightPx: row.height_px as number | null,
       createdAt: row.created_at as string,
       updatedAt: row.updated_at as string,
+      siteId: site?.id ?? siteId,
       siteLabel,
       siteSlug: site?.slug ?? siteSlug,
       publicUrl,
+      isUsed: null,
     }
   })
 
-  return { ok: true, assets }
+  const siteFilter = queryState.site
+  let assets = allAssets
+  if (siteFilter) {
+    assets = allAssets.filter((asset) => {
+      if (!asset.siteSlug && !asset.siteId) return false
+      return siteFilter === asset.siteSlug || siteFilter === asset.siteId
+    })
+  }
+
+  if (queryState.usage !== 'all' && assets.length > 0) {
+    const usedAssetIds = await collectUsedAssetIds({
+      supabase,
+      candidateAssetIds: assets.map((asset) => asset.id),
+    })
+
+    assets = assets
+      .map((asset) => ({
+        ...asset,
+        isUsed: usedAssetIds.has(asset.id),
+      }))
+      .filter((asset) => (queryState.usage === 'used' ? asset.isUsed : !asset.isUsed))
+  }
+
+  return {
+    ok: true,
+    assets,
+    appliedQuery: queryState,
+    siteOptions,
+  }
 }
 
 /**

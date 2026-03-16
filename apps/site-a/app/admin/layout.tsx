@@ -43,11 +43,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
               Asset Library
             </Link>
           </li>
-          <li>
-            <Link href="/admin/assets/upload" className="admin-nav__link">
-              Upload Assets
-            </Link>
-          </li>
         </ul>
 
         {/* Sign-out — client component; clears session cookie and redirects to /admin/sign-in */}

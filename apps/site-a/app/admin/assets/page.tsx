@@ -23,7 +23,18 @@ function formatDimensions(width: number | null, height: number | null): string {
   return `${width}x${height}`
 }
 
-export default async function AdminAssetsPage() {
+type SearchParamValue = string | string[] | undefined
+
+interface PageProps {
+  searchParams?: Promise<Record<string, SearchParamValue>>
+}
+
+function firstParam(value: SearchParamValue): string {
+  if (Array.isArray(value)) return value[0] ?? ''
+  return value ?? ''
+}
+
+export default async function AdminAssetsPage({ searchParams }: PageProps) {
   try {
     await requireAdminSession()
   } catch (error) {
@@ -31,7 +42,14 @@ export default async function AdminAssetsPage() {
     throw error
   }
 
-  const libraryResult = await fetchAssetLibrary()
+  const params = (await searchParams) ?? {}
+  const libraryResult = await fetchAssetLibrary({
+    search: firstParam(params.q),
+    site: firstParam(params.site),
+    mime: firstParam(params.mime),
+    usage: firstParam(params.usage),
+    sort: firstParam(params.sort),
+  })
 
   if (!libraryResult.ok) {
     return (
@@ -57,7 +75,13 @@ export default async function AdminAssetsPage() {
     )
   }
 
-  const { assets } = libraryResult
+  const { assets, appliedQuery, siteOptions } = libraryResult
+  const hasActiveFilters =
+    appliedQuery.search.length > 0 ||
+    appliedQuery.site.length > 0 ||
+    appliedQuery.mime !== 'all' ||
+    appliedQuery.usage !== 'all' ||
+    appliedQuery.sort !== 'newest'
 
   return (
     <section className="asset-library">
@@ -79,17 +103,89 @@ export default async function AdminAssetsPage() {
         </div>
       </header>
 
+      <form method="get" action="/admin/assets" className="asset-library__filters">
+        <div className="asset-library__filter-field asset-library__filter-field--search">
+          <label htmlFor="asset-search" className="asset-library__filter-label">Search</label>
+          <input
+            id="asset-search"
+            name="q"
+            type="search"
+            defaultValue={appliedQuery.search}
+            placeholder="Filename, alt text, or caption"
+            className="asset-library__filter-input"
+          />
+        </div>
+
+        <div className="asset-library__filter-field">
+          <label htmlFor="asset-site" className="asset-library__filter-label">Site</label>
+          <select id="asset-site" name="site" defaultValue={appliedQuery.site} className="asset-library__filter-select">
+            <option value="">All sites</option>
+            {siteOptions.map((site) => (
+              <option key={site.id} value={site.slug}>
+                {site.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="asset-library__filter-field">
+          <label htmlFor="asset-mime" className="asset-library__filter-label">Media type</label>
+          <select id="asset-mime" name="mime" defaultValue={appliedQuery.mime} className="asset-library__filter-select">
+            <option value="all">All MIME types</option>
+            <option value="images">Images only</option>
+          </select>
+        </div>
+
+        <div className="asset-library__filter-field">
+          <label htmlFor="asset-usage" className="asset-library__filter-label">Usage</label>
+          <select id="asset-usage" name="usage" defaultValue={appliedQuery.usage} className="asset-library__filter-select">
+            <option value="all">All assets</option>
+            <option value="used">Used in layout slots</option>
+            <option value="unused">Unused</option>
+          </select>
+        </div>
+
+        <div className="asset-library__filter-field">
+          <label htmlFor="asset-sort" className="asset-library__filter-label">Sort</label>
+          <select id="asset-sort" name="sort" defaultValue={appliedQuery.sort} className="asset-library__filter-select">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="file_name">Filename / title (A-Z)</option>
+          </select>
+        </div>
+
+        {/* Future bulk actions can attach in this footer row once multi-select is added. */}
+        <div className="asset-library__filter-actions">
+          <button type="submit" className="asset-library__btn asset-library__btn--primary">Apply</button>
+          {hasActiveFilters ? (
+            <Link href="/admin/assets" className="asset-library__btn asset-library__btn--ghost">Clear filters</Link>
+          ) : null}
+        </div>
+      </form>
+
       {assets.length === 0 ? (
         <div className="asset-library__empty">
-          <p>No assets found.</p>
-          <p>
-            Start with <Link href="/admin/assets/upload" className="asset-library__inline-link">Asset Upload</Link>, then refresh this page to verify new items.
-          </p>
+          {hasActiveFilters ? (
+            <>
+              <p>No assets match your current search and filters.</p>
+              <p>
+                Adjust the filters above or <Link href="/admin/assets" className="asset-library__inline-link">clear filters</Link> to browse the full library.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>No assets found.</p>
+              <p>
+                Start with <Link href="/admin/assets/upload" className="asset-library__inline-link">Asset Upload</Link>, then return here to verify and reuse assets.
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <>
           <p className="asset-library__count">
             Showing {assets.length} asset{assets.length === 1 ? '' : 's'}
+            {appliedQuery.search ? ` for "${appliedQuery.search}"` : ''}
           </p>
 
           {/*
@@ -126,6 +222,9 @@ export default async function AdminAssetsPage() {
                   <div><dt>Site</dt><dd>{asset.siteLabel ?? '(not set)'}</dd></div>
                   <div><dt>Storage</dt><dd>{asset.storageBucket}/{asset.storagePath}</dd></div>
                   <div><dt>Uploaded</dt><dd>{formatDateTime(asset.createdAt)}</dd></div>
+                  {asset.isUsed !== null ? (
+                    <div><dt>Usage</dt><dd>{asset.isUsed ? 'Used' : 'Unused'}</dd></div>
+                  ) : null}
                 </dl>
 
                 {/* Phase 7 attachment point for future edit/delete actions per asset card. */}
@@ -207,6 +306,52 @@ const styles = `
     margin: 0;
     font-size: 0.82rem;
     color: #666;
+  }
+
+  .asset-library__filters {
+    border: 1px solid var(--shelly-color-border, #e0e0e0);
+    border-radius: 8px;
+    background: #fff;
+    padding: 0.75rem;
+    display: grid;
+    gap: 0.65rem;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    align-items: end;
+  }
+
+  .asset-library__filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .asset-library__filter-field--search {
+    grid-column: span 2;
+  }
+
+  .asset-library__filter-label {
+    font-size: 0.78rem;
+    color: #636363;
+    font-weight: 600;
+  }
+
+  .asset-library__filter-input,
+  .asset-library__filter-select {
+    width: 100%;
+    border: 1px solid #d8d8d8;
+    border-radius: 6px;
+    padding: 0.45rem 0.55rem;
+    font-size: 0.85rem;
+    color: #1f1f1f;
+    background: #fff;
+  }
+
+  .asset-library__filter-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: flex-start;
   }
 
   .asset-library__grid {
@@ -318,6 +463,10 @@ const styles = `
   }
 
   @media (max-width: 700px) {
+    .asset-library__filter-field--search {
+      grid-column: span 1;
+    }
+
     .asset-card__preview {
       height: 160px;
     }
