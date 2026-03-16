@@ -4,6 +4,7 @@ import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-s
 import { fetchSelectableSites } from '@/lib/admin/sites'
 import { fetchAssetDetail, fetchAssetUsage } from '@/lib/admin/assets'
 import { AssetMetadataEditorForm } from './AssetMetadataEditorForm'
+import { AssetCleanupControls } from './AssetCleanupControls'
 
 export const dynamic = 'force-dynamic'
 
@@ -118,9 +119,12 @@ export default async function AdminAssetDetailPage({ params }: PageProps) {
                * Future Phase 7+ extension point: attach delete/replace/history controls
                * for this specific asset record in this action strip.
                */}
-              <div className="asset-detail__future-actions">
-                Delete, replace, and metadata history actions will attach here in a later step.
-              </div>
+              <AssetCleanupControls
+                assetId={assetResult.asset.id}
+                assetStatus={assetResult.asset.assetStatus}
+                usageCount={usageResult.ok ? usageResult.usage.length : null}
+                usageError={usageResult.ok ? null : usageResult.error}
+              />
             </article>
 
             <AssetMetadataEditorForm

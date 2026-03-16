@@ -140,6 +140,21 @@ export interface AssetDetailItem {
   publicUrl: string | null
 }
 
+export interface BatchEditableAssetItem {
+  id: string
+  fileName: string
+  altText: string | null
+  caption: string | null
+  siteId: string | null
+  siteSlug: string | null
+  siteLabel: string | null
+  publicUrl: string | null
+}
+
+export type FetchAssetsForBatchEditResult =
+  | { ok: true; assets: BatchEditableAssetItem[]; missingAssetIds: string[] }
+  | { ok: false; error: string }
+
 export type FetchAssetDetailResult =
   | { ok: true; asset: AssetDetailItem }
   | { ok: false; error: string; reason: 'not-found' | 'db' | 'config' }
@@ -155,6 +170,23 @@ export interface UpdateAssetMetadataInput {
 export type UpdateAssetMetadataResult =
   | { ok: true; asset: AssetDetailItem }
   | { ok: false; error: string; reason: 'validation' | 'not-found' | 'db' | 'config' }
+
+export interface UpdateAssetStatusInput {
+  assetId: string
+  assetStatus: string
+}
+
+export type UpdateAssetStatusResult =
+  | { ok: true; asset: AssetDetailItem }
+  | { ok: false; error: string; reason: 'validation' | 'not-found' | 'db' | 'config' }
+
+export interface DeleteAssetRecordInput {
+  assetId: string
+}
+
+export type DeleteAssetRecordResult =
+  | { ok: true; assetId: string }
+  | { ok: false; error: string; reason: 'validation' | 'not-found' | 'db' | 'storage' | 'config' }
 
 export interface AssetUsageItem {
   versionId: string
@@ -794,6 +826,89 @@ export async function fetchAssetDetail(assetId: string): Promise<FetchAssetDetai
 }
 
 /**
+ * Read-side helper for /admin/assets/batch-edit.
+ * Loads multiple editable asset rows by ID while preserving request order.
+ */
+export async function fetchAssetsForBatchEdit(assetIds: string[]): Promise<FetchAssetsForBatchEditResult> {
+  const normalizedIds = Array.from(
+    new Set(assetIds.map((value) => value.trim()).filter((value) => value.length > 0)),
+  )
+
+  if (normalizedIds.length === 0) {
+    return { ok: true, assets: [], missingAssetIds: [] }
+  }
+
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.' }
+  }
+
+  const [{ data: assetRows, error: assetError }, { data: siteRows, error: sitesError }] = await Promise.all([
+    supabase
+      .from('assets')
+      .select(`
+        id,
+        asset_type,
+        asset_status,
+        file_name,
+        mime_type,
+        alt_text,
+        caption,
+        attribution,
+        storage_bucket,
+        storage_path,
+        file_size_bytes,
+        width_px,
+        height_px,
+        metadata,
+        created_at,
+        updated_at
+      `)
+      .in('id', normalizedIds),
+    supabase.from('sites').select('id, slug, name'),
+  ])
+
+  if (assetError) {
+    return { ok: false, error: `Failed to load selected assets: ${assetError.message}` }
+  }
+
+  if (sitesError) {
+    return { ok: false, error: `Failed to load site metadata: ${sitesError.message}` }
+  }
+
+  const { byId, bySlug } = toSiteMaps((siteRows ?? []) as SiteLookupRow[])
+
+  const mappedById = new Map<string, BatchEditableAssetItem>()
+  for (const row of assetRows ?? []) {
+    const asset = mapAssetDetailRow({
+      row: row as Record<string, unknown>,
+      sitesById: byId,
+      sitesBySlug: bySlug,
+      supabase,
+    })
+
+    mappedById.set(asset.id, {
+      id: asset.id,
+      fileName: asset.fileName,
+      altText: asset.altText,
+      caption: asset.caption,
+      siteId: asset.siteId,
+      siteSlug: asset.siteSlug,
+      siteLabel: asset.siteLabel,
+      publicUrl: asset.publicUrl,
+    })
+  }
+
+  const assets = normalizedIds
+    .map((assetId) => mappedById.get(assetId) ?? null)
+    .filter((asset): asset is BatchEditableAssetItem => asset !== null)
+
+  const missingAssetIds = normalizedIds.filter((assetId) => !mappedById.has(assetId))
+
+  return { ok: true, assets, missingAssetIds }
+}
+
+/**
  * Writes editable MVP metadata fields on an existing assets row.
  */
 export async function updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<UpdateAssetMetadataResult> {
@@ -918,6 +1033,122 @@ export async function updateAssetMetadata(input: UpdateAssetMetadataInput): Prom
       supabase,
     }),
   }
+}
+
+/**
+ * Updates the status for an existing asset row (for archive and future restore workflows).
+ */
+export async function updateAssetStatus(input: UpdateAssetStatusInput): Promise<UpdateAssetStatusResult> {
+  const normalizedAssetId = input.assetId.trim()
+  if (!normalizedAssetId) {
+    return { ok: false, error: 'Missing asset ID.', reason: 'validation' }
+  }
+
+  const nextStatus = input.assetStatus.trim()
+  if (!nextStatus) {
+    return { ok: false, error: 'Missing target asset status.', reason: 'validation' }
+  }
+
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.', reason: 'config' }
+  }
+
+  const { data: updatedIdRow, error: updateError } = await supabase
+    .from('assets')
+    .update({
+      asset_status: nextStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', normalizedAssetId)
+    .select('id')
+    .single()
+
+  if (updateError) {
+    const isMissing = updateError.code === 'PGRST116'
+    return {
+      ok: false,
+      error: isMissing ? 'Asset not found.' : `Failed to update asset status: ${updateError.message}`,
+      reason: isMissing ? 'not-found' : 'db',
+    }
+  }
+
+  if (!updatedIdRow?.id) {
+    return { ok: false, error: 'Asset not found.', reason: 'not-found' }
+  }
+
+  return fetchAssetDetail(normalizedAssetId)
+}
+
+/**
+ * Removes an unused asset by deleting its storage object first, then deleting the assets row.
+ */
+export async function deleteAssetRecord(input: DeleteAssetRecordInput): Promise<DeleteAssetRecordResult> {
+  const normalizedAssetId = input.assetId.trim()
+  if (!normalizedAssetId) {
+    return { ok: false, error: 'Missing asset ID.', reason: 'validation' }
+  }
+
+  const supabase = makeClient()
+  if (!supabase) {
+    return { ok: false, error: 'Missing server environment variables.', reason: 'config' }
+  }
+
+  const { data: assetRow, error: fetchError } = await supabase
+    .from('assets')
+    .select('id, storage_bucket, storage_path')
+    .eq('id', normalizedAssetId)
+    .single()
+
+  if (fetchError) {
+    const isMissing = fetchError.code === 'PGRST116'
+    return {
+      ok: false,
+      error: isMissing ? 'Asset not found.' : `Failed to load asset for delete: ${fetchError.message}`,
+      reason: isMissing ? 'not-found' : 'db',
+    }
+  }
+
+  if (!assetRow) {
+    return { ok: false, error: 'Asset not found.', reason: 'not-found' }
+  }
+
+  const storageBucket = (assetRow.storage_bucket as string | null) ?? ''
+  const storagePath = (assetRow.storage_path as string | null) ?? ''
+  if (!storageBucket || !storagePath) {
+    return { ok: false, error: 'Asset storage path is missing.', reason: 'validation' }
+  }
+
+  const { error: storageError } = await supabase.storage.from(storageBucket).remove([storagePath])
+  if (storageError) {
+    return {
+      ok: false,
+      error: `Failed to remove storage object: ${storageError.message}`,
+      reason: 'storage',
+    }
+  }
+
+  const { data: deletedRow, error: deleteError } = await supabase
+    .from('assets')
+    .delete()
+    .eq('id', normalizedAssetId)
+    .select('id')
+    .single()
+
+  if (deleteError) {
+    const isMissing = deleteError.code === 'PGRST116'
+    return {
+      ok: false,
+      error: isMissing ? 'Asset not found.' : `Failed to delete asset row: ${deleteError.message}`,
+      reason: isMissing ? 'not-found' : 'db',
+    }
+  }
+
+  if (!deletedRow?.id) {
+    return { ok: false, error: 'Asset not found.', reason: 'not-found' }
+  }
+
+  return { ok: true, assetId: deletedRow.id as string }
 }
 
 /**

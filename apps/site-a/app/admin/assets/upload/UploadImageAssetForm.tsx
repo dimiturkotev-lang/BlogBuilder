@@ -238,6 +238,16 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
     .filter((row) => row.asset !== null)
     .map((row) => row.asset as UploadedImageAssetSummary)
 
+  const batchEditHref = useMemo(() => {
+    if (uploadedAssets.length === 0) return '/admin/assets/batch-edit'
+
+    const params = new URLSearchParams()
+    for (const asset of uploadedAssets) {
+      params.append('ids', asset.id)
+    }
+    return `/admin/assets/batch-edit?${params.toString()}`
+  }, [uploadedAssets])
+
   return (
     <div className="au-shell">
       <form className="au-form" onSubmit={onSubmit} noValidate>
@@ -366,6 +376,10 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
               <>
                 <p className="au-subtext">
                   Successful uploads are now active in `assets` and immediately selectable in layout assignment flows.
+                </p>
+
+                <p>
+                  <Link href={batchEditHref} className="au-link">Batch edit uploaded asset metadata</Link>
                 </p>
 
                 <dl className="au-summary-grid">

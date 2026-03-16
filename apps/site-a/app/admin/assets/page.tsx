@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
 import { fetchAssetLibrary } from '@/lib/admin/assets'
+import { AssetLibraryDeleteButton } from './AssetLibraryDeleteButton'
 
 export const dynamic = 'force-dynamic'
 
@@ -188,55 +189,73 @@ export default async function AdminAssetsPage({ searchParams }: PageProps) {
             {appliedQuery.search ? ` for "${appliedQuery.search}"` : ''}
           </p>
 
-          {/*
-           * MVP metadata contract for the library card view:
-           * file_name, alt_text, caption, mime_type, storage_bucket/storage_path,
-           * created_at, and site association resolved from metadata.site_id/site_slug.
-           */}
-          <div className="asset-library__grid">
-            {assets.map((asset) => (
-              <article key={asset.id} className="asset-card">
-                <div className="asset-card__preview-wrap">
-                  {asset.publicUrl ? (
-                    <img
-                      src={asset.publicUrl}
-                      alt={asset.altText ?? asset.fileName}
-                      className="asset-card__preview"
-                    />
-                  ) : (
-                    <div className="asset-card__preview asset-card__preview--fallback">No preview</div>
-                  )}
-                </div>
+          <form method="get" action="/admin/assets/batch-edit" className="asset-library__batch-form">
+            <div className="asset-library__batch-actions">
+              <button type="submit" className="asset-library__btn asset-library__btn--primary">
+                Batch Edit Selected Assets
+              </button>
+              <p className="asset-library__batch-help">
+                Use checkboxes to select assets and edit alt text, captions, titles, and site associations in one workflow.
+              </p>
+            </div>
 
-                <dl className="asset-card__meta">
-                  <div><dt>File</dt><dd>{asset.fileName}</dd></div>
-                  <div><dt>Asset ID</dt><dd>{asset.id}</dd></div>
-                  <div><dt>Type</dt><dd>{asset.assetType}</dd></div>
-                  <div><dt>Status</dt><dd>{asset.assetStatus}</dd></div>
-                  <div><dt>MIME type</dt><dd>{asset.mimeType ?? 'Unknown'}</dd></div>
-                  <div><dt>Size</dt><dd>{formatBytes(asset.fileSizeBytes)}</dd></div>
-                  <div><dt>Dimensions</dt><dd>{formatDimensions(asset.widthPx, asset.heightPx)}</dd></div>
-                  <div><dt>Alt text</dt><dd>{asset.altText ?? '(none)'}</dd></div>
-                  <div><dt>Caption</dt><dd>{asset.caption ?? '(none)'}</dd></div>
-                  <div><dt>Attribution</dt><dd>{asset.attribution ?? '(none)'}</dd></div>
-                  <div><dt>Site</dt><dd>{asset.siteLabel ?? '(not set)'}</dd></div>
-                  <div><dt>Storage</dt><dd>{asset.storageBucket}/{asset.storagePath}</dd></div>
-                  <div><dt>Uploaded</dt><dd>{formatDateTime(asset.createdAt)}</dd></div>
-                  {asset.isUsed !== null ? (
-                    <div><dt>Usage</dt><dd>{asset.isUsed ? 'Used' : 'Unused'}</dd></div>
-                  ) : null}
-                </dl>
+            {/*
+             * MVP metadata contract for the library card view:
+             * file_name, alt_text, caption, mime_type, storage_bucket/storage_path,
+             * created_at, and site association resolved from metadata.site_id/site_slug.
+             */}
+            <div className="asset-library__grid">
+              {assets.map((asset) => (
+                <article key={asset.id} className="asset-card">
+                  <label className="asset-card__select">
+                    <input type="checkbox" name="ids" value={asset.id} className="asset-card__checkbox" />
+                    <span>Select for batch edit</span>
+                  </label>
 
-                {/* Phase 7 attachment point for future edit/delete actions per asset card. */}
-                <div className="asset-card__actions">
-                  <Link href={`/admin/assets/${asset.id}`} className="asset-card__action-link">
-                    Open details
-                  </Link>
-                  <span>Delete and replace controls will attach here later.</span>
-                </div>
-              </article>
-            ))}
-          </div>
+                  <div className="asset-card__preview-wrap">
+                    {asset.publicUrl ? (
+                      <img
+                        src={asset.publicUrl}
+                        alt={asset.altText ?? asset.fileName}
+                        className="asset-card__preview"
+                      />
+                    ) : (
+                      <div className="asset-card__preview asset-card__preview--fallback">No preview</div>
+                    )}
+                  </div>
+
+                  <AssetLibraryDeleteButton assetId={asset.id} />
+
+                  <dl className="asset-card__meta">
+                    <div><dt>File</dt><dd>{asset.fileName}</dd></div>
+                    <div><dt>Asset ID</dt><dd>{asset.id}</dd></div>
+                    <div><dt>Type</dt><dd>{asset.assetType}</dd></div>
+                    <div><dt>Status</dt><dd>{asset.assetStatus}</dd></div>
+                    <div><dt>MIME type</dt><dd>{asset.mimeType ?? 'Unknown'}</dd></div>
+                    <div><dt>Size</dt><dd>{formatBytes(asset.fileSizeBytes)}</dd></div>
+                    <div><dt>Dimensions</dt><dd>{formatDimensions(asset.widthPx, asset.heightPx)}</dd></div>
+                    <div><dt>Alt text</dt><dd>{asset.altText ?? '(none)'}</dd></div>
+                    <div><dt>Caption</dt><dd>{asset.caption ?? '(none)'}</dd></div>
+                    <div><dt>Attribution</dt><dd>{asset.attribution ?? '(none)'}</dd></div>
+                    <div><dt>Site</dt><dd>{asset.siteLabel ?? '(not set)'}</dd></div>
+                    <div><dt>Storage</dt><dd>{asset.storageBucket}/{asset.storagePath}</dd></div>
+                    <div><dt>Uploaded</dt><dd>{formatDateTime(asset.createdAt)}</dd></div>
+                    {asset.isUsed !== null ? (
+                      <div><dt>Usage</dt><dd>{asset.isUsed ? 'Used' : 'Unused'}</dd></div>
+                    ) : null}
+                  </dl>
+
+                  {/* Phase 7 attachment point for future edit/delete actions per asset card. */}
+                  <div className="asset-card__actions">
+                    <Link href={`/admin/assets/${asset.id}`} className="asset-card__action-link">
+                      Edit
+                    </Link>
+                    <span>Replace controls will attach here later.</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </form>
         </>
       )}
 
@@ -360,6 +379,25 @@ const styles = `
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   }
 
+  .asset-library__batch-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .asset-library__batch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .asset-library__batch-help {
+    margin: 0;
+    color: #666;
+    font-size: 0.83rem;
+  }
+
   .asset-card {
     border: 1px solid var(--shelly-color-border, #e0e0e0);
     background: #fff;
@@ -368,6 +406,20 @@ const styles = `
     display: flex;
     flex-direction: column;
     gap: 0.7rem;
+  }
+
+  .asset-card__select {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.8rem;
+    color: #444;
+    font-weight: 600;
+  }
+
+  .asset-card__checkbox {
+    width: 1rem;
+    height: 1rem;
   }
 
   .asset-card__preview-wrap {
@@ -389,6 +441,23 @@ const styles = `
     place-items: center;
     color: #777;
     font-size: 0.85rem;
+  }
+
+  .asset-card__delete-btn {
+    border: 1px solid #b53c3c;
+    background: #b53c3c;
+    color: #fff;
+    border-radius: 6px;
+    padding: 0.42rem 0.7rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    align-self: flex-start;
+  }
+
+  .asset-card__delete-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 
   .asset-card__meta {
