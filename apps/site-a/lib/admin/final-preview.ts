@@ -13,7 +13,12 @@ import { siteConfig } from '@/lib/site-config'
 
 interface PreviewIssue {
   slotKey: string | null
-  issueType: 'no_layout_selected' | 'missing_required_slot' | 'missing_required_asset' | 'layout_slots_missing'
+  issueType:
+    | 'no_layout_selected'
+    | 'missing_required_asset'
+    | 'layout_slots_missing'
+    | 'optional_media_slot_empty'
+    | 'unmapped_slot_blocks_reassigned'
   issueMessage: string
 }
 
@@ -133,6 +138,33 @@ function buildSlotDefinitions(slots: LayoutSlotRow[]): SlotDefinition[] {
     }))
 }
 
+function slotAllowsBlockType(slotDef: SlotDefinition, blockType: BlockPayload['type']): boolean {
+  const allowed = slotDef.slot_config?.allowed_block_types
+
+  if (Array.isArray(allowed)) {
+    return allowed.some((value) => asString(value) === blockType)
+  }
+
+  // Defensive fallback when no explicit allowed list exists in slot_config.
+  if (slotDef.slot_type === 'media') return blockType === 'image'
+  if (slotDef.slot_type === 'content') return blockType !== 'image'
+  return true
+}
+
+function remapLegacySlotKey(slotKey: string, slotDefinitions: SlotDefinition[]): string {
+  const known = new Set(slotDefinitions.map((slot) => slot.slot_key))
+  if (known.has(slotKey)) return slotKey
+
+  // Backward compatibility: older drafts frequently used `main` as the
+  // primary content slot. Map it to the active layout's primary body slot.
+  if (slotKey === 'main') {
+    if (known.has('body')) return 'body'
+    if (known.has('comparison_body')) return 'comparison_body'
+  }
+
+  return slotKey
+}
+
 function collectImageAssetIds(blocks: BlockPayload[]): string[] {
   const ids = new Set<string>()
 
@@ -146,28 +178,64 @@ function collectImageAssetIds(blocks: BlockPayload[]): string[] {
   return Array.from(ids)
 }
 
+function normalizeBlockRoot(bodyStructured: unknown): unknown[] {
+  if (Array.isArray(bodyStructured)) return bodyStructured
+  const root = asObject(bodyStructured)
+  if (!root) return []
+  if (Array.isArray(root.blocks)) return root.blocks
+  if (Array.isArray(root.sections)) return root.sections
+  return []
+}
+
+function extractSlotAssetSelections(bodyStructured: unknown): Map<string, string> {
+  const selectionBySlot = new Map<string, string>()
+  const rawBlocks = normalizeBlockRoot(bodyStructured)
+
+  for (const rawBlock of rawBlocks) {
+    const block = asObject(rawBlock)
+    if (!block) continue
+    if (block.type !== 'image') continue
+
+    const slotKey = asString(block.slot)
+    if (!slotKey) continue
+
+    const data = asObject(block.data)
+    const assetId = asString(data?.asset_id)
+    if (!assetId) continue
+
+    // Assigned media assets are persisted in body_structured image blocks.
+    selectionBySlot.set(slotKey, assetId)
+  }
+
+  return selectionBySlot
+}
+
 function buildAssignments(params: {
   versionId: string
   slotDefinitions: SlotDefinition[]
   blocks: BlockPayload[]
+  slotAssetSelectionBySlot: Map<string, string>
   assetsById: Map<string, ResolvedAsset>
 }): Record<string, SlotAssignment[]> {
-  const { versionId, slotDefinitions, blocks, assetsById } = params
+  const { versionId, slotDefinitions, blocks, slotAssetSelectionBySlot, assetsById } = params
 
   const bySlot = new Map<string, BlockPayload[]>()
   for (const block of blocks) {
-    const slotBlocks = bySlot.get(block.slot) ?? []
-    slotBlocks.push(block)
-    bySlot.set(block.slot, slotBlocks)
+    const mappedSlotKey = remapLegacySlotKey(block.slot, slotDefinitions)
+    const slotBlocks = bySlot.get(mappedSlotKey) ?? []
+    slotBlocks.push({ ...block, slot: mappedSlotKey })
+    bySlot.set(mappedSlotKey, slotBlocks)
   }
 
   const slots: Record<string, SlotAssignment[]> = {}
 
   for (const slotDef of slotDefinitions) {
-    const slotBlocks = (bySlot.get(slotDef.slot_key) ?? []).slice()
+    const slotBlocks = (bySlot.get(slotDef.slot_key) ?? [])
+      .filter((block) => slotAllowsBlockType(slotDef, block.type))
+      .slice()
     slotBlocks.sort((a, b) => a.order - b.order)
 
-    slots[slotDef.slot_key] = slotBlocks.map((block, idx) => {
+    const assignments: SlotAssignment[] = slotBlocks.map((block, idx): SlotAssignment => {
       let asset: ResolvedAsset | null = null
       if (block.type === 'image') {
         const data = asObject(block.data)
@@ -187,6 +255,68 @@ function buildAssignments(params: {
         assignment_data: {},
       }
     })
+
+    const selectedAssetId = slotAssetSelectionBySlot.get(slotDef.slot_key) ?? null
+    const selectedAsset = selectedAssetId ? assetsById.get(selectedAssetId) ?? null : null
+    const slotSupportsMedia = slotDef.slot_type === 'media' || slotDef.slot_type === 'mixed'
+
+    if (slotSupportsMedia && selectedAsset && assignments.every((assignment) => assignment.asset?.asset_id !== selectedAsset.asset_id)) {
+      // When a slot has a persisted selection but no explicit image block,
+      // pass an asset_ref assignment so @shelly/rendering can place media.
+      assignments.push({
+        assignment_id: `preview:${versionId}:${slotDef.slot_key}:asset_ref`,
+        assignment_type: 'asset_ref',
+        display_order: assignments.length + 1,
+        block: null,
+        asset: selectedAsset,
+        text_override: null,
+        assignment_data: {},
+      })
+    }
+
+    slots[slotDef.slot_key] = assignments
+  }
+
+  // Preserve draft readability: if blocks target slot keys that are not present
+  // in the selected layout, append them to a primary content slot so the final
+  // read-only preview still contains all draft text.
+  const knownSlotKeys = new Set(slotDefinitions.map((slot) => slot.slot_key))
+  const unmappedBlocks = blocks
+    .filter((block) => !knownSlotKeys.has(block.slot))
+    .slice()
+    .sort((a, b) => a.order - b.order)
+
+  // Keep text readability fallback for unmapped content, but do not inject
+  // unmapped image blocks into the primary content slot. Those create
+  // confusing duplicate media in final preview (for example after hero assign).
+  const unmappedContentBlocks = unmappedBlocks.filter((block) => block.type !== 'image')
+
+  if (unmappedContentBlocks.length > 0) {
+    const primaryContentSlot =
+      slotDefinitions.find((slot) => slot.slot_key === 'body')
+      ?? slotDefinitions.find((slot) => slot.slot_type === 'content' || slot.slot_type === 'mixed')
+      ?? slotDefinitions[0]
+
+    const fallbackAssignments = slots[primaryContentSlot.slot_key] ?? []
+    let displayOrderBase = fallbackAssignments.length
+
+    for (const block of unmappedContentBlocks) {
+      displayOrderBase += 1
+      fallbackAssignments.push({
+        assignment_id: `preview:${versionId}:${primaryContentSlot.slot_key}:unmapped:${displayOrderBase}`,
+        assignment_type: 'block_ref',
+        display_order: displayOrderBase,
+        block,
+        asset: null,
+        text_override: null,
+        assignment_data: {
+          original_slot_key: block.slot,
+          reassigned_for_preview: true,
+        },
+      })
+    }
+
+    slots[primaryContentSlot.slot_key] = fallbackAssignments
   }
 
   return slots
@@ -195,32 +325,52 @@ function buildAssignments(params: {
 function buildReadinessIssues(params: {
   slotDefinitions: SlotDefinition[]
   slots: Record<string, SlotAssignment[]>
+  blocks: BlockPayload[]
 }): PreviewIssue[] {
-  const { slotDefinitions, slots } = params
+  const { slotDefinitions, slots, blocks } = params
   const issues: PreviewIssue[] = []
 
   for (const slotDef of slotDefinitions) {
     const assignments = slots[slotDef.slot_key] ?? []
 
-    if (slotDef.is_required && assignments.length === 0) {
+    const slotSupportsMedia = slotDef.slot_type === 'media' || slotDef.slot_type === 'mixed'
+    if (!slotSupportsMedia) continue
+
+    const hasResolvedAsset = assignments.some((assignment) => assignment.asset !== null)
+    if (slotDef.is_required && !hasResolvedAsset) {
       issues.push({
         slotKey: slotDef.slot_key,
-        issueType: 'missing_required_slot',
-        issueMessage: `Required slot "${slotDef.slot_key}" has no assigned content blocks.`,
+        issueType: 'missing_required_asset',
+        issueMessage: `Required media slot "${slotDef.slot_key}" has no assigned image asset.`,
       })
       continue
     }
 
-    if (slotDef.is_required && (slotDef.slot_type === 'media' || slotDef.slot_type === 'mixed')) {
-      const hasResolvedAsset = assignments.some((assignment) => assignment.asset !== null)
-      if (!hasResolvedAsset) {
-        issues.push({
-          slotKey: slotDef.slot_key,
-          issueType: 'missing_required_asset',
-          issueMessage: `Required media slot "${slotDef.slot_key}" has no assigned image asset.`,
-        })
-      }
+    if (!slotDef.is_required && !hasResolvedAsset) {
+      issues.push({
+        slotKey: slotDef.slot_key,
+        issueType: 'optional_media_slot_empty',
+        issueMessage: `Optional media slot "${slotDef.slot_key}" has no assigned image asset.`,
+      })
     }
+  }
+
+  const knownSlotKeys = new Set(slotDefinitions.map((slot) => slot.slot_key))
+  const unmappedReassignedSlotKeys = Array.from(new Set(
+    blocks
+      .filter((block) => {
+        const mappedSlotKey = remapLegacySlotKey(block.slot, slotDefinitions)
+        return !knownSlotKeys.has(mappedSlotKey) && block.type !== 'image'
+      })
+      .map((block) => block.slot),
+  ))
+
+  if (unmappedReassignedSlotKeys.length > 0) {
+    issues.push({
+      slotKey: null,
+      issueType: 'unmapped_slot_blocks_reassigned',
+      issueMessage: `Some draft text blocks used non-layout slots (${unmappedReassignedSlotKeys.join(', ')}). They were shown in the primary content slot for preview completeness.`,
+    })
   }
 
   return issues
@@ -273,7 +423,7 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
   const [draftResult, siteResult] = await Promise.all([
     supabase
       .from('article_drafts')
-      .select('id, content_request_id, draft_status')
+      .select('id, content_request_id, draft_status, layout_id')
       .eq('id', draftId)
       .single(),
     supabase
@@ -315,7 +465,9 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
     layoutKey: (versionRow.layout_key_snap as string | null) ?? null,
   }
 
-  const selectedLayoutId = versionRow.layout_id as string | null
+  const selectedLayoutId =
+    (draftResult.data.layout_id as string | null) ??
+    (versionRow.layout_id as string | null)
   if (!selectedLayoutId) {
     return {
       ok: true,
@@ -371,7 +523,11 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
   // Adapter note: this is the only app-local mapping from persisted JSON to
   // canonical @shelly/rendering block payload objects.
   const blocks = adaptBodyStructuredToRenderableBlocks(versionRow.body_structured ?? null)
-  const assetIds = collectImageAssetIds(blocks)
+  const slotAssetSelectionBySlot = extractSlotAssetSelections(versionRow.body_structured ?? null)
+
+  const blockAssetIds = collectImageAssetIds(blocks)
+  const assignedSlotAssetIds = Array.from(slotAssetSelectionBySlot.values())
+  const assetIds = Array.from(new Set([...blockAssetIds, ...assignedSlotAssetIds]))
 
   const assetsById = new Map<string, ResolvedAsset>()
   if (assetIds.length > 0) {
@@ -387,6 +543,7 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
     for (const row of (assetRows ?? []) as AssetRow[]) {
       assetsById.set(row.id, {
         asset_id: row.id,
+        // Resolve storage paths into renderable URLs consumed by slot assignments.
         public_url: resolvePublicUrl(supabase, row),
         alt_text: row.alt_text,
         caption: row.caption,
@@ -402,18 +559,11 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
     versionId: versionRow.id as string,
     slotDefinitions,
     blocks,
+    slotAssetSelectionBySlot,
     assetsById,
   })
 
-  const readinessIssues = buildReadinessIssues({ slotDefinitions, slots })
-  if (readinessIssues.length > 0) {
-    return {
-      ok: true,
-      context,
-      payload: null,
-      issues: readinessIssues,
-    }
-  }
+  const readinessIssues = buildReadinessIssues({ slotDefinitions, slots, blocks })
 
   const site = siteResult.data as SiteRow
   const slug = versionRow.slug as string
@@ -468,6 +618,6 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
     ok: true,
     context,
     payload,
-    issues: [],
+    issues: readinessIssues,
   }
 }

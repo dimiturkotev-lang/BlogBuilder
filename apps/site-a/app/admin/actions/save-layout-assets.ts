@@ -1,7 +1,9 @@
 'use server'
 
 import { createClient } from '@supabase/supabase-js'
+import { revalidatePath } from 'next/cache'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
+import { siteConfig } from '@/lib/site-config'
 
 export interface SaveLayoutAssetsInput {
   versionId: string
@@ -31,6 +33,12 @@ interface AssetRow {
   id: string
   alt_text: string | null
   caption: string | null
+  metadata: unknown
+}
+
+interface SiteRow {
+  id: string
+  slug: string
 }
 
 function makeClient() {
@@ -116,6 +124,24 @@ function nextImageBlockId(seed: string, index: number): string {
   return `b_img_${seed}_${index + 1}`
 }
 
+function assetBelongsToSite(params: {
+  metadata: unknown
+  currentSiteId: string
+  currentSiteSlug: string
+}): boolean {
+  const { metadata, currentSiteId, currentSiteSlug } = params
+  const obj = asObject(metadata)
+  if (!obj) return true
+
+  const siteId = typeof obj.site_id === 'string' ? obj.site_id.trim() : ''
+  if (siteId) return siteId === currentSiteId
+
+  const siteSlug = typeof obj.site_slug === 'string' ? obj.site_slug.trim() : ''
+  if (siteSlug) return siteSlug === currentSiteSlug
+
+  return true
+}
+
 function patchBodyStructuredForLayoutAndAssets(params: {
   bodyStructured: unknown
   layoutKey: string
@@ -150,7 +176,8 @@ function patchBodyStructuredForLayoutAndAssets(params: {
       const patchedData: Record<string, unknown> = {
         ...data,
         // Slot-to-asset mapping persistence: this is the canonical write to
-        // body_structured.blocks[].data.asset_id for preview/publish assembly.
+        // body_structured.blocks[].data.asset_id. Next preview consumes this in
+        // lib/admin/final-preview.ts when it assembles slot assignments.
         asset_id: desiredAssetId,
       }
 
@@ -248,6 +275,22 @@ export async function saveLayoutAndAssets(
 
   const draftId = versionRow.article_draft_id as string
 
+  const { data: siteRow, error: siteError } = await supabase
+    .from('sites')
+    .select('id, slug')
+    .eq('domain', siteConfig.domain)
+    .single()
+
+  if (siteError || !siteRow) {
+    return {
+      ok: false,
+      error: `Failed to resolve site context for ${siteConfig.domain}.`,
+      phase: 'db',
+    }
+  }
+
+  const currentSite = siteRow as SiteRow
+
   const [layoutResult, slotsResult] = await Promise.all([
     supabase
       .from('layouts')
@@ -320,7 +363,7 @@ export async function saveLayoutAndAssets(
   if (candidateAssetIds.length > 0) {
     const { data: assetRows, error: assetsError } = await supabase
       .from('assets')
-      .select('id, alt_text, caption')
+      .select('id, alt_text, caption, metadata')
       .in('id', candidateAssetIds)
       .eq('asset_type', 'image')
       .in('asset_status', ['approved', 'active'])
@@ -337,13 +380,27 @@ export async function saveLayoutAndAssets(
       id: asset.id as string,
       alt_text: asset.alt_text as string | null,
       caption: asset.caption as string | null,
+      metadata: asset.metadata,
     }]))
 
     for (const assetId of candidateAssetIds) {
-      if (!assetsById.has(assetId)) {
+      const asset = assetsById.get(assetId)
+      if (!asset) {
         return {
           ok: false,
           error: `Asset ${assetId} is missing, inactive, or not an image.`,
+          phase: 'validation',
+        }
+      }
+
+      if (!assetBelongsToSite({
+        metadata: asset.metadata,
+        currentSiteId: currentSite.id,
+        currentSiteSlug: currentSite.slug,
+      })) {
+        return {
+          ok: false,
+          error: `Asset ${assetId} belongs to a different site and cannot be assigned here.`,
           phase: 'validation',
         }
       }
@@ -394,6 +451,11 @@ export async function saveLayoutAndAssets(
       phase: 'db',
     }
   }
+
+  // Prevent stale App Router payloads after server action mutation.
+  revalidatePath(`/admin/article-versions/${versionId}/layout-assets`)
+  revalidatePath(`/admin/article-versions/${versionId}/proofread`)
+  revalidatePath(`/admin/article-versions/${versionId}/preview`)
 
   return {
     ok: true,

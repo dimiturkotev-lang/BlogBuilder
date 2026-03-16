@@ -65,10 +65,13 @@ export default async function FinalPreviewPage({ params }: PageProps) {
         </p>
       </header>
 
-      {issues.length > 0 ? (
+      {issues.length > 0 && (
         <section className="fp-issues" aria-live="polite">
           <h2>Preview inputs are incomplete</h2>
-          <p>Complete layout and asset assignment before final rendering preview is available.</p>
+          <p>
+            Review these warnings while validating the live layout output below.
+            The preview remains read-only.
+          </p>
           <ul>
             {issues.map((issue, idx) => (
               <li key={`${issue.issueType}-${issue.slotKey ?? 'none'}-${idx}`}>
@@ -85,9 +88,11 @@ export default async function FinalPreviewPage({ params }: PageProps) {
             </Link>
           </div>
         </section>
-      ) : payload ? (
+      )}
+
+      {payload ? (
         <section className="fp-rendered">
-          {/* Rendering invocation lives here and stays package-owned (no app-local layout/slot/block reimplementation). */}
+          {/* @shelly/rendering consumes payload.slots assignments (including slot assets) here. */}
           <ArticleRenderer payload={payload} />
         </section>
       ) : (

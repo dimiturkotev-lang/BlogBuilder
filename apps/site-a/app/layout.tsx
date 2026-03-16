@@ -61,7 +61,7 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang={siteConfig.seo.locale}>
+    <html lang={siteConfig.seo.locale} data-scroll-behavior="smooth">
       <head>
         {/* Inject theme tokens as CSS custom properties */}
         <style dangerouslySetInnerHTML={{ __html: themeStyles() }} />

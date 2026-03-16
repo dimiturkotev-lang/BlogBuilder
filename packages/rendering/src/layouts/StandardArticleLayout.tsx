@@ -1,30 +1,18 @@
-import type { SlotDefinition } from '../types/index.js'
 import type { LayoutProps } from './LayoutProps.js'
 import { SlotRenderer } from '../slots/SlotRenderer.js'
+import { formatPublishedDate, hasAssignments, resolveSlotOrder } from './LayoutUtils.js'
 
 /**
  * StandardArticleLayout — layout_key: 'standard_article'
  *
- * The primary MVP layout. Renders:
- *   1. Article header — title, excerpt, publication date
- *   2. Body slots — each slot from layout.slot_order, in order
- *   3. Article footer — canonical URL
+ * Native shared implementation for the seeded `standard_article` layout.
+ * Distinct structure:
+ *   1. Hero media panel + title/excerpt/date
+ *   2. Main editorial column for intro/body/conclusion
+ *   3. Optional supporting rail for additional slots
  *
- * Slot ordering:
- *   Uses layout.slot_order (an ordered array of slot_keys defined in the
- *   layout record) to determine render sequence. This mirrors the designer's
- *   intent for the layout and is independent of DB fetch order.
- *   Falls back to slot_definitions sorted by display_order when slot_order
- *   is empty (should not happen for this layout in production).
- *
- * Optional slots:
- *   Slots with no assignments render nothing — SlotRenderer returns null.
- *   Required-but-empty slots should have been caught by the approval workflow
- *   and never reach the published read layer.
- *
- * CSS classes follow the `shelly-` prefix convention so sites can target
- * them without specificity conflicts. Sites add their own CSS file; this
- * component emits no inline styles.
+ * Slot rendering still respects layout.slot_order so DB layout definitions
+ * remain the source of truth for content sequencing.
  */
 export function StandardArticleLayout({
   article,
@@ -34,39 +22,73 @@ export function StandardArticleLayout({
   delivery
 }: LayoutProps) {
   const orderedSlots = resolveSlotOrder(layout.slot_order, slot_definitions)
+  const heroSlot = orderedSlots.find((slot) => slot.slot_key === 'hero_image') ?? null
+  const mainSlotKeys = new Set(['intro', 'body', 'conclusion'])
+
+  const mainSlots = orderedSlots.filter((slot) => mainSlotKeys.has(slot.slot_key))
+  const supportingSlots = orderedSlots.filter(
+    (slot) => slot.slot_key !== 'hero_image' && !mainSlotKeys.has(slot.slot_key)
+  )
+
+  const hasSupportingContent = supportingSlots.some((slot) => hasAssignments(slots, slot.slot_key))
+
+  const orderedMainSlots = mainSlots.length > 0
+    ? mainSlots
+    : orderedSlots.filter((slot) => slot.slot_key !== 'hero_image')
 
   return (
     <article className="shelly-article shelly-article--standard">
+      <header className="shelly-standard__header">
+        <div className="shelly-standard__header-copy">
+          <h1 className="shelly-article__title">{article.title}</h1>
 
-      {/* ── Article header ──────────────────────────────────────────── */}
-      <header className="shelly-article__header">
-        <h1 className="shelly-article__title">{article.title}</h1>
+          {article.excerpt && (
+            <p className="shelly-article__excerpt">{article.excerpt}</p>
+          )}
 
-        {article.excerpt && (
-          <p className="shelly-article__excerpt">{article.excerpt}</p>
-        )}
-
-        <div className="shelly-article__meta">
           {delivery.published_at && (
             <time
               dateTime={delivery.published_at}
-              className="shelly-article__date"
+              className="shelly-standard__date"
             >
-              {formatDate(delivery.published_at)}
+              Published {formatPublishedDate(delivery.published_at)}
             </time>
           )}
         </div>
+
+        {heroSlot && (
+          <div className="shelly-standard__hero" aria-label="Article hero media">
+            <SlotRenderer
+              slot={heroSlot}
+              assignments={slots[heroSlot.slot_key] ?? []}
+            />
+          </div>
+        )}
       </header>
 
-      {/* ── Article body — slots in layout order ────────────────────── */}
-      <div className="shelly-article__body">
-        {orderedSlots.map((slotDef) => (
-          <SlotRenderer
-            key={slotDef.slot_key}
-            slot={slotDef}
-            assignments={slots[slotDef.slot_key] ?? []}
-          />
-        ))}
+      <div className={`shelly-standard__content ${hasSupportingContent ? 'shelly-standard__content--with-rail' : ''}`}>
+        <div className="shelly-standard__main">
+          {orderedMainSlots.map((slotDef) => (
+            <SlotRenderer
+              key={slotDef.slot_key}
+              slot={slotDef}
+              assignments={slots[slotDef.slot_key] ?? []}
+            />
+          ))}
+        </div>
+
+        {hasSupportingContent && (
+          <aside className="shelly-standard__rail" aria-label="Supporting article content">
+            <h2 className="shelly-standard__rail-title">Supporting details</h2>
+            {supportingSlots.map((slotDef) => (
+              <SlotRenderer
+                key={slotDef.slot_key}
+                slot={slotDef}
+                assignments={slots[slotDef.slot_key] ?? []}
+              />
+            ))}
+          </aside>
+        )}
       </div>
 
       {/* ── Article footer ──────────────────────────────────────────── */}
@@ -83,32 +105,88 @@ export function StandardArticleLayout({
         </footer>
       )}
 
+      <style>{`
+        .shelly-article--standard {
+          max-width: 980px;
+          margin: 0 auto;
+          display: flex;
+          flex-direction: column;
+          gap: 1rem;
+        }
+
+        .shelly-standard__header {
+          border: 1px solid #e1e1e1;
+          border-radius: 10px;
+          background: #fff;
+          padding: 1rem;
+          display: grid;
+          grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr);
+          gap: 0.85rem;
+          align-items: start;
+        }
+
+        .shelly-standard__header-copy {
+          display: flex;
+          flex-direction: column;
+          gap: 0.5rem;
+        }
+
+        .shelly-standard__date {
+          font-size: 0.82rem;
+          color: #585858;
+        }
+
+        .shelly-standard__hero {
+          border: 1px solid #e4e8ec;
+          border-radius: 8px;
+          background: #fafafa;
+          padding: 0.6rem;
+        }
+
+        .shelly-standard__content {
+          display: block;
+        }
+
+        .shelly-standard__content--with-rail {
+          display: grid;
+          grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+          gap: 1rem;
+          align-items: start;
+        }
+
+        .shelly-standard__main,
+        .shelly-standard__rail {
+          border: 1px solid #e4e4e4;
+          border-radius: 10px;
+          background: #fff;
+          padding: 0.9rem;
+          display: flex;
+          flex-direction: column;
+          gap: 0.75rem;
+        }
+
+        .shelly-standard__rail {
+          background: #fafafa;
+        }
+
+        .shelly-standard__rail-title {
+          margin: 0;
+          font-size: 0.82rem;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: #555;
+        }
+
+        @media (max-width: 860px) {
+          .shelly-standard__header {
+            grid-template-columns: 1fr;
+          }
+
+          .shelly-standard__content--with-rail {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
     </article>
   )
-}
-
-// ── Helpers ────────────────────────────────────────────────────────────────
-
-/**
- * Build the ordered slot list for rendering.
- * Prefers layout.slot_order (designer intent) over slot_definitions order.
- */
-function resolveSlotOrder(
-  slotOrder:       string[],
-  slotDefinitions: SlotDefinition[]
-): SlotDefinition[] {
-  if (slotOrder.length > 0) {
-    return slotOrder
-      .map((key) => slotDefinitions.find((sd) => sd.slot_key === key))
-      .filter((sd): sd is SlotDefinition => sd !== undefined)
-  }
-  return [...slotDefinitions].sort((a, b) => a.display_order - b.display_order)
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    year:  'numeric',
-    month: 'long',
-    day:   'numeric'
-  })
 }

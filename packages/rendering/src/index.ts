@@ -25,12 +25,15 @@ export type { ArticleCardProps } from './ArticleCard.js'
 // Layout layer
 export {
   StandardArticleLayout,
+  ComparisonLayout,
   FallbackLayout,
   resolveLayout,
   isLayoutRegistered,
-  getRegisteredLayoutKeys
+  getRegisteredLayoutKeys,
+  getNativeLayoutDescriptors,
+  getNativeLayoutDescriptor
 } from './layouts/index.js'
-export type { LayoutProps } from './layouts/index.js'
+export type { LayoutProps, NativeLayoutDescriptor } from './layouts/index.js'
 
 // Slot layer
 export { SlotRenderer } from './slots/index.js'

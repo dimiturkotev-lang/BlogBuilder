@@ -63,6 +63,7 @@ export default async function LayoutAssetsPage({ params }: PageProps) {
           </Link>
           <Link
             href={`/admin/article-versions/${data.versionId}/preview`}
+            prefetch={false}
             className="la-header__link"
           >
             Open Final Preview
