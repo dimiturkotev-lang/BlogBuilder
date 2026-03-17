@@ -395,7 +395,7 @@ export function UploadImageAssetForm({ sites }: UploadImageAssetFormProps) {
             </p>
 
             <p>
-              <Link href="/admin/content-requests" className="au-link">Continue to Layout and Assets assignment</Link>
+              <Link href="/admin/content-requests" className="au-link">Continue to Layout & Assets assignment</Link>
             </p>
           </>
         )}

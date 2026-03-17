@@ -69,7 +69,7 @@ export default async function NewContentRequestPage() {
       <div className="new-req-pipeline-hint" role="note">
         <strong>Pipeline step 1 of 4:</strong> Create request →{' '}
         <span className="new-req-pipeline-hint__step">Run GPT 1</span> → Review brief →{' '}
-        <span className="new-req-pipeline-hint__step">Run GPT 2</span> → Review draft
+        <span className="new-req-pipeline-hint__step">Run GPT2</span> → Review draft
       </div>
 
       {/* Site load error — non-fatal: form still renders but shows no site options */}

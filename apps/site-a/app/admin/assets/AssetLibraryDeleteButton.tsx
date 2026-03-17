@@ -6,9 +6,10 @@ import { cleanupAsset } from '@/app/admin/actions/cleanup-asset'
 
 interface AssetLibraryDeleteButtonProps {
   assetId: string
+  disabled?: boolean
 }
 
-export function AssetLibraryDeleteButton({ assetId }: AssetLibraryDeleteButtonProps) {
+export function AssetLibraryDeleteButton({ assetId, disabled = false }: AssetLibraryDeleteButtonProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
 
@@ -35,7 +36,8 @@ export function AssetLibraryDeleteButton({ assetId }: AssetLibraryDeleteButtonPr
       type="button"
       className="asset-card__delete-btn"
       onClick={onDelete}
-      disabled={isPending}
+      disabled={isPending || disabled}
+      title={disabled ? 'Delete is only available for assets with confirmed zero usage.' : undefined}
     >
       {isPending ? 'Deleting...' : 'Delete'}
     </button>

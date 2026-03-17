@@ -2,6 +2,9 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
 import { fetchAssetLibrary } from '@/lib/admin/assets'
+import { AdminCard } from '@/app/admin/_components/AdminCard'
+import { AdminPageHeader } from '@/app/admin/_components/AdminPageHeader'
+import { StatusBadge } from '@/app/admin/_components/StatusBadge'
 import { AssetLibraryDeleteButton } from './AssetLibraryDeleteButton'
 
 export const dynamic = 'force-dynamic'
@@ -30,9 +33,22 @@ interface PageProps {
   searchParams?: Promise<Record<string, SearchParamValue>>
 }
 
+type AssetStatusFilter = 'all' | 'active' | 'inactive' | 'archived'
+
 function firstParam(value: SearchParamValue): string {
   if (Array.isArray(value)) return value[0] ?? ''
   return value ?? ''
+}
+
+function normalizeStatusFilter(raw: string): AssetStatusFilter {
+  if (raw === 'active') return 'active'
+  if (raw === 'inactive') return 'inactive'
+  if (raw === 'archived') return 'archived'
+  return 'all'
+}
+
+function includesText(haystack: string | null | undefined): boolean {
+  return Boolean(haystack && haystack.trim().length > 0)
 }
 
 export default async function AdminAssetsPage({ searchParams }: PageProps) {
@@ -44,6 +60,7 @@ export default async function AdminAssetsPage({ searchParams }: PageProps) {
   }
 
   const params = (await searchParams) ?? {}
+  const statusFilter = normalizeStatusFilter(firstParam(params.status))
   const libraryResult = await fetchAssetLibrary({
     search: firstParam(params.q),
     site: firstParam(params.site),
@@ -55,21 +72,18 @@ export default async function AdminAssetsPage({ searchParams }: PageProps) {
   if (!libraryResult.ok) {
     return (
       <section className="asset-library asset-library--error">
-        <header className="asset-library__header">
-          <h1 className="asset-library__title">Asset Library</h1>
-          <p className="asset-library__subtitle">Unable to load assets right now.</p>
-        </header>
+        <AdminPageHeader
+          title="Asset Library"
+          description="Unable to load assets right now."
+          breadcrumbs={[
+            { label: 'Content Requests', href: '/admin/content-requests' },
+            { label: 'Asset Library' },
+          ]}
+          primaryAction={{ label: 'Upload New Asset', href: '/admin/assets/upload' }}
+          secondaryActions={[{ label: 'Back to Content Requests', href: '/admin/content-requests', tone: 'ghost' }]}
+        />
 
         <p className="asset-library__error-text">{libraryResult.error}</p>
-
-        <div className="asset-library__actions">
-          <Link href="/admin/assets/upload" className="asset-library__btn asset-library__btn--primary">
-            Upload New Asset
-          </Link>
-          <Link href="/admin/content-requests" className="asset-library__btn asset-library__btn--ghost">
-            Back to Content Requests
-          </Link>
-        </div>
 
         <style>{styles}</style>
       </section>
@@ -77,94 +91,119 @@ export default async function AdminAssetsPage({ searchParams }: PageProps) {
   }
 
   const { assets, appliedQuery, siteOptions } = libraryResult
+  const visibleAssets = assets.filter((asset) => {
+    if (statusFilter === 'all') return true
+    return (asset.assetStatus ?? '').toLowerCase() === statusFilter
+  })
+
+  const counts = {
+    total: assets.length,
+    active: assets.filter((asset) => asset.assetStatus === 'active').length,
+    archived: assets.filter((asset) => asset.assetStatus === 'archived').length,
+    used: assets.filter((asset) => asset.isUsed === true).length,
+  }
+
   const hasActiveFilters =
     appliedQuery.search.length > 0 ||
     appliedQuery.site.length > 0 ||
     appliedQuery.mime !== 'all' ||
     appliedQuery.usage !== 'all' ||
-    appliedQuery.sort !== 'newest'
+    appliedQuery.sort !== 'newest' ||
+    statusFilter !== 'all'
 
   return (
     <section className="asset-library">
-      <header className="asset-library__header">
-        <div>
-          <h1 className="asset-library__title">Asset Library</h1>
-          <p className="asset-library__subtitle">
-            Central admin view of uploaded `assets` rows for browse-and-inspect workflows.
-          </p>
-        </div>
+      <AdminPageHeader
+        title="Asset Library"
+        description="Browse uploaded assets, verify metadata quality, and jump quickly into detail or batch edits."
+        breadcrumbs={[
+          { label: 'Content Requests', href: '/admin/content-requests' },
+          { label: 'Asset Library' },
+        ]}
+        statusChips={[
+          { label: `${counts.total} total`, tone: 'neutral' },
+          { label: `${counts.used} in use`, tone: 'info' },
+          { label: `${counts.archived} archived`, tone: counts.archived > 0 ? 'warning' : 'neutral' },
+        ]}
+        primaryAction={{ label: 'Upload New Asset', href: '/admin/assets/upload' }}
+        secondaryActions={[{ label: 'Back to Content Requests', href: '/admin/content-requests', tone: 'ghost' }]}
+      />
 
-        <div className="asset-library__actions">
-          <Link href="/admin/assets/upload" className="asset-library__btn asset-library__btn--primary">
-            Upload New Asset
-          </Link>
-          <Link href="/admin/content-requests" className="asset-library__btn asset-library__btn--ghost">
-            Back to Content Requests
-          </Link>
-        </div>
-      </header>
+      <AdminCard
+        title="Search and Filters"
+        description="Narrow by metadata, status, site, and usage before selecting assets for batch edits."
+      >
+        <form method="get" action="/admin/assets" className="asset-library__filters">
+          <div className="asset-library__filter-field asset-library__filter-field--search">
+            <label htmlFor="asset-search" className="asset-library__filter-label">Search</label>
+            <input
+              id="asset-search"
+              name="q"
+              type="search"
+              defaultValue={appliedQuery.search}
+              placeholder="Filename, alt text, caption, or attribution"
+              className="asset-library__filter-input"
+            />
+          </div>
 
-      <form method="get" action="/admin/assets" className="asset-library__filters">
-        <div className="asset-library__filter-field asset-library__filter-field--search">
-          <label htmlFor="asset-search" className="asset-library__filter-label">Search</label>
-          <input
-            id="asset-search"
-            name="q"
-            type="search"
-            defaultValue={appliedQuery.search}
-            placeholder="Filename, alt text, or caption"
-            className="asset-library__filter-input"
-          />
-        </div>
+          <div className="asset-library__filter-field">
+            <label htmlFor="asset-status" className="asset-library__filter-label">Status</label>
+            <select id="asset-status" name="status" defaultValue={statusFilter} className="asset-library__filter-select">
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
 
-        <div className="asset-library__filter-field">
-          <label htmlFor="asset-site" className="asset-library__filter-label">Site</label>
-          <select id="asset-site" name="site" defaultValue={appliedQuery.site} className="asset-library__filter-select">
-            <option value="">All sites</option>
-            {siteOptions.map((site) => (
-              <option key={site.id} value={site.slug}>
-                {site.label}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div className="asset-library__filter-field">
+            <label htmlFor="asset-site" className="asset-library__filter-label">Site</label>
+            <select id="asset-site" name="site" defaultValue={appliedQuery.site} className="asset-library__filter-select">
+              <option value="">All sites</option>
+              {siteOptions.map((site) => (
+                <option key={site.id} value={site.slug}>
+                  {site.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="asset-library__filter-field">
-          <label htmlFor="asset-mime" className="asset-library__filter-label">Media type</label>
-          <select id="asset-mime" name="mime" defaultValue={appliedQuery.mime} className="asset-library__filter-select">
-            <option value="all">All MIME types</option>
-            <option value="images">Images only</option>
-          </select>
-        </div>
+          <div className="asset-library__filter-field">
+            <label htmlFor="asset-mime" className="asset-library__filter-label">Media type</label>
+            <select id="asset-mime" name="mime" defaultValue={appliedQuery.mime} className="asset-library__filter-select">
+              <option value="all">All MIME types</option>
+              <option value="images">Images only</option>
+            </select>
+          </div>
 
-        <div className="asset-library__filter-field">
-          <label htmlFor="asset-usage" className="asset-library__filter-label">Usage</label>
-          <select id="asset-usage" name="usage" defaultValue={appliedQuery.usage} className="asset-library__filter-select">
-            <option value="all">All assets</option>
-            <option value="used">Used in layout slots</option>
-            <option value="unused">Unused</option>
-          </select>
-        </div>
+          <div className="asset-library__filter-field">
+            <label htmlFor="asset-usage" className="asset-library__filter-label">Usage</label>
+            <select id="asset-usage" name="usage" defaultValue={appliedQuery.usage} className="asset-library__filter-select">
+              <option value="all">All assets</option>
+              <option value="used">Used in layout slots</option>
+              <option value="unused">Unused</option>
+            </select>
+          </div>
 
-        <div className="asset-library__filter-field">
-          <label htmlFor="asset-sort" className="asset-library__filter-label">Sort</label>
-          <select id="asset-sort" name="sort" defaultValue={appliedQuery.sort} className="asset-library__filter-select">
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="file_name">Filename / title (A-Z)</option>
-          </select>
-        </div>
+          <div className="asset-library__filter-field">
+            <label htmlFor="asset-sort" className="asset-library__filter-label">Sort</label>
+            <select id="asset-sort" name="sort" defaultValue={appliedQuery.sort} className="asset-library__filter-select">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="file_name">Filename / title (A-Z)</option>
+            </select>
+          </div>
 
-        {/* Future bulk actions can attach in this footer row once multi-select is added. */}
-        <div className="asset-library__filter-actions">
-          <button type="submit" className="asset-library__btn asset-library__btn--primary">Apply</button>
-          {hasActiveFilters ? (
-            <Link href="/admin/assets" className="asset-library__btn asset-library__btn--ghost">Clear filters</Link>
-          ) : null}
-        </div>
-      </form>
+          <div className="asset-library__filter-actions">
+            <button type="submit" className="asset-library__btn asset-library__btn--primary">Apply filters</button>
+            {hasActiveFilters ? (
+              <Link href="/admin/assets" className="asset-library__btn asset-library__btn--ghost">Clear filters</Link>
+            ) : null}
+          </div>
+        </form>
+      </AdminCard>
 
-      {assets.length === 0 ? (
+      {visibleAssets.length === 0 ? (
         <div className="asset-library__empty">
           {hasActiveFilters ? (
             <>
@@ -185,7 +224,7 @@ export default async function AdminAssetsPage({ searchParams }: PageProps) {
       ) : (
         <>
           <p className="asset-library__count">
-            Showing {assets.length} asset{assets.length === 1 ? '' : 's'}
+            Showing {visibleAssets.length} of {assets.length} asset{assets.length === 1 ? '' : 's'}
             {appliedQuery.search ? ` for "${appliedQuery.search}"` : ''}
           </p>
 
@@ -199,18 +238,31 @@ export default async function AdminAssetsPage({ searchParams }: PageProps) {
               </p>
             </div>
 
-            {/*
-             * MVP metadata contract for the library card view:
-             * file_name, alt_text, caption, mime_type, storage_bucket/storage_path,
-             * created_at, and site association resolved from metadata.site_id/site_slug.
-             */}
             <div className="asset-library__grid">
-              {assets.map((asset) => (
-                <article key={asset.id} className="asset-card">
+              {visibleAssets.map((asset) => (
+                <article
+                  key={asset.id}
+                  className={`asset-card ${(asset.assetStatus ?? '').toLowerCase() === 'archived' ? 'asset-card--archived' : ''}`}
+                >
                   <label className="asset-card__select">
                     <input type="checkbox" name="ids" value={asset.id} className="asset-card__checkbox" />
                     <span>Select for batch edit</span>
                   </label>
+
+                  <div className="asset-card__header-row">
+                    <p className="asset-card__title" title={asset.fileName}>{asset.fileName}</p>
+                    <div className="asset-card__badges">
+                      <StatusBadge
+                        status={asset.assetStatus}
+                        variant={asset.assetStatus === 'active' ? 'ready' : undefined}
+                      />
+                      <StatusBadge
+                        status={asset.isUsed === true ? 'used' : asset.isUsed === false ? 'unused' : 'unknown'}
+                        label={asset.isUsed === true ? 'Used' : asset.isUsed === false ? 'Unused' : 'Usage unknown'}
+                        variant={asset.isUsed === true ? 'processing' : asset.isUsed === false ? 'neutral' : 'pending'}
+                      />
+                    </div>
+                  </div>
 
                   <div className="asset-card__preview-wrap">
                     {asset.publicUrl ? (
@@ -224,33 +276,35 @@ export default async function AdminAssetsPage({ searchParams }: PageProps) {
                     )}
                   </div>
 
-                  <AssetLibraryDeleteButton assetId={asset.id} />
-
-                  <dl className="asset-card__meta">
-                    <div><dt>File</dt><dd>{asset.fileName}</dd></div>
-                    <div><dt>Asset ID</dt><dd>{asset.id}</dd></div>
-                    <div><dt>Type</dt><dd>{asset.assetType}</dd></div>
-                    <div><dt>Status</dt><dd>{asset.assetStatus}</dd></div>
-                    <div><dt>MIME type</dt><dd>{asset.mimeType ?? 'Unknown'}</dd></div>
-                    <div><dt>Size</dt><dd>{formatBytes(asset.fileSizeBytes)}</dd></div>
+                  <dl className="asset-card__meta-compact">
                     <div><dt>Dimensions</dt><dd>{formatDimensions(asset.widthPx, asset.heightPx)}</dd></div>
-                    <div><dt>Alt text</dt><dd>{asset.altText ?? '(none)'}</dd></div>
-                    <div><dt>Caption</dt><dd>{asset.caption ?? '(none)'}</dd></div>
-                    <div><dt>Attribution</dt><dd>{asset.attribution ?? '(none)'}</dd></div>
+                    <div><dt>Size</dt><dd>{formatBytes(asset.fileSizeBytes)}</dd></div>
+                    <div><dt>Type</dt><dd>{asset.mimeType ?? 'Unknown'}</dd></div>
                     <div><dt>Site</dt><dd>{asset.siteLabel ?? '(not set)'}</dd></div>
-                    <div><dt>Storage</dt><dd>{asset.storageBucket}/{asset.storagePath}</dd></div>
                     <div><dt>Uploaded</dt><dd>{formatDateTime(asset.createdAt)}</dd></div>
-                    {asset.isUsed !== null ? (
-                      <div><dt>Usage</dt><dd>{asset.isUsed ? 'Used' : 'Unused'}</dd></div>
-                    ) : null}
                   </dl>
 
-                  {/* Phase 7 attachment point for future edit/delete actions per asset card. */}
+                  {!includesText(asset.altText) || !includesText(asset.caption) || !asset.siteLabel ? (
+                    <p className="asset-card__prompt" role="status">
+                      Metadata prompt:
+                      {!includesText(asset.altText) ? ' add alt text.' : ''}
+                      {!includesText(asset.caption) ? ' add caption.' : ''}
+                      {!asset.siteLabel ? ' assign site.' : ''}
+                    </p>
+                  ) : null}
+
                   <div className="asset-card__actions">
                     <Link href={`/admin/assets/${asset.id}`} className="asset-card__action-link">
-                      Edit
+                      Open detail
                     </Link>
-                    <span>Replace controls will attach here later.</span>
+                    <span className="asset-card__action-meta">{asset.id}</span>
+                  </div>
+
+                  <div className="asset-card__danger-row">
+                    <AssetLibraryDeleteButton assetId={asset.id} disabled={asset.isUsed !== false} />
+                    <span className="asset-card__danger-hint">
+                      Delete is only available for unused assets.
+                    </span>
                   </div>
                 </article>
               ))}
@@ -268,33 +322,7 @@ const styles = `
   .asset-library {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-  }
-
-  .asset-library__header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-    flex-wrap: wrap;
-  }
-
-  .asset-library__title {
-    margin: 0;
-    font-size: 1.45rem;
-    color: var(--shelly-color-primary, #1a1a2e);
-  }
-
-  .asset-library__subtitle {
-    margin: 0.35rem 0 0;
-    color: #666;
-    font-size: 0.9rem;
-  }
-
-  .asset-library__actions {
-    display: flex;
-    gap: 0.55rem;
-    flex-wrap: wrap;
+    gap: 0.9rem;
   }
 
   .asset-library__btn {
@@ -323,15 +351,11 @@ const styles = `
 
   .asset-library__count {
     margin: 0;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     color: #666;
   }
 
   .asset-library__filters {
-    border: 1px solid var(--shelly-color-border, #e0e0e0);
-    border-radius: 8px;
-    background: #fff;
-    padding: 0.75rem;
     display: grid;
     gap: 0.65rem;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -375,8 +399,8 @@ const styles = `
 
   .asset-library__grid {
     display: grid;
-    gap: 0.9rem;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 0.8rem;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   }
 
   .asset-library__batch-form {
@@ -405,7 +429,12 @@ const styles = `
     padding: 0.75rem;
     display: flex;
     flex-direction: column;
-    gap: 0.7rem;
+    gap: 0.62rem;
+  }
+
+  .asset-card--archived {
+    border-style: dashed;
+    background: #fafafa;
   }
 
   .asset-card__select {
@@ -422,6 +451,29 @@ const styles = `
     height: 1rem;
   }
 
+  .asset-card__header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .asset-card__title {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #223043;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .asset-card__badges {
+    display: inline-flex;
+    gap: 0.35rem;
+    align-items: center;
+  }
+
   .asset-card__preview-wrap {
     border: 1px solid #ededed;
     border-radius: 6px;
@@ -432,7 +484,7 @@ const styles = `
   .asset-card__preview {
     display: block;
     width: 100%;
-    height: 180px;
+    height: 170px;
     object-fit: cover;
   }
 
@@ -460,37 +512,65 @@ const styles = `
     cursor: not-allowed;
   }
 
-  .asset-card__meta {
+  .asset-card__meta-compact {
     margin: 0;
     display: grid;
-    grid-template-columns: minmax(104px, 132px) minmax(0, 1fr);
+    grid-template-columns: minmax(88px, 120px) minmax(0, 1fr);
     gap: 0.3rem 0.6rem;
-    font-size: 0.83rem;
+    font-size: 0.8rem;
   }
 
-  .asset-card__meta div {
+  .asset-card__meta-compact div {
     display: contents;
   }
 
-  .asset-card__meta dt {
+  .asset-card__meta-compact dt {
     color: #666;
   }
 
-  .asset-card__meta dd {
+  .asset-card__meta-compact dd {
     margin: 0;
     color: #1f1f1f;
     overflow-wrap: anywhere;
   }
 
+  .asset-card__prompt {
+    margin: 0;
+    border: 1px dashed #e4d0a4;
+    background: #fffaf0;
+    color: #7a5a1f;
+    border-radius: 6px;
+    padding: 0.45rem 0.55rem;
+    font-size: 0.76rem;
+  }
+
   .asset-card__actions {
     border-top: 1px dashed #dfdfdf;
-    padding-top: 0.5rem;
-    font-size: 0.79rem;
+    padding-top: 0.45rem;
+    font-size: 0.77rem;
     color: #666;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
+  }
+
+  .asset-card__action-meta {
+    color: #738196;
+    font-size: 0.72rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  }
+
+  .asset-card__danger-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+
+  .asset-card__danger-hint {
+    font-size: 0.73rem;
+    color: #7e6a6a;
   }
 
   .asset-card__action-link {
@@ -538,6 +618,11 @@ const styles = `
 
     .asset-card__preview {
       height: 160px;
+    }
+
+    .asset-card__header-row {
+      flex-direction: column;
+      align-items: flex-start;
     }
   }
 `

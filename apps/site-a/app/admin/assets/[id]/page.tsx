@@ -3,6 +3,9 @@ import { notFound, redirect } from 'next/navigation'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
 import { fetchSelectableSites } from '@/lib/admin/sites'
 import { fetchAssetDetail, fetchAssetUsage } from '@/lib/admin/assets'
+import { AdminCard } from '@/app/admin/_components/AdminCard'
+import { AdminPageHeader } from '@/app/admin/_components/AdminPageHeader'
+import { StatusBadge } from '@/app/admin/_components/StatusBadge'
 import { AssetMetadataEditorForm } from './AssetMetadataEditorForm'
 import { AssetCleanupControls } from './AssetCleanupControls'
 
@@ -30,6 +33,10 @@ function formatDimensions(width: number | null, height: number | null): string {
   return `${width}x${height}`
 }
 
+function hasText(value: string | null | undefined): boolean {
+  return Boolean(value && value.trim().length > 0)
+}
+
 export default async function AdminAssetDetailPage({ params }: PageProps) {
   try {
     await requireAdminSession()
@@ -53,41 +60,60 @@ export default async function AdminAssetDetailPage({ params }: PageProps) {
 
   return (
     <section className="asset-detail">
-      <nav className="asset-detail__breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/content-requests" className="asset-detail__crumb-link">Content Requests</Link>
-        <span className="asset-detail__crumb-sep" aria-hidden>&gt;</span>
-        <Link href="/admin/assets" className="asset-detail__crumb-link">Asset Library</Link>
-        <span className="asset-detail__crumb-sep" aria-hidden>&gt;</span>
-        <span className="asset-detail__crumb-current">Asset Detail</span>
-      </nav>
-
       {!assetResult.ok ? (
         <div className="asset-detail__error">
-          <h1>Asset detail unavailable</h1>
+          <AdminPageHeader
+            title="Asset Detail"
+            description="Asset detail is unavailable."
+            breadcrumbs={[
+              { label: 'Content Requests', href: '/admin/content-requests' },
+              { label: 'Asset Library', href: '/admin/assets' },
+              { label: 'Asset Detail' },
+            ]}
+            primaryAction={{ label: 'Upload New Asset', href: '/admin/assets/upload' }}
+            secondaryActions={[{ label: 'Back to Asset Library', href: '/admin/assets', tone: 'ghost' }]}
+          />
           <p>{assetResult.error}</p>
-          <div className="asset-detail__top-actions">
-            <Link href="/admin/assets" className="asset-detail__btn asset-detail__btn--ghost">Back to Asset Library</Link>
-            <Link href="/admin/assets/upload" className="asset-detail__btn asset-detail__btn--primary">Upload New Asset</Link>
-          </div>
         </div>
       ) : (
         <>
-          <header className="asset-detail__header">
-            <div>
-              <h1 className="asset-detail__title">Asset Detail</h1>
-              <p className="asset-detail__subtitle">
-                Inspect and improve reusable metadata for this uploaded asset.
-              </p>
-            </div>
-            <div className="asset-detail__top-actions">
-              <Link href="/admin/assets" className="asset-detail__btn asset-detail__btn--ghost">Back to Asset Library</Link>
-              <Link href="/admin/assets/upload" className="asset-detail__btn asset-detail__btn--primary">Upload New Asset</Link>
-            </div>
-          </header>
+          <AdminPageHeader
+            title={assetResult.asset.fileName}
+            description="Inspect metadata quality, usage references, and cleanup safety for this asset."
+            breadcrumbs={[
+              { label: 'Content Requests', href: '/admin/content-requests' },
+              { label: 'Asset Library', href: '/admin/assets' },
+              { label: 'Asset Detail' },
+            ]}
+            statusChips={[
+              { label: `Usage: ${usageResult.ok ? usageResult.usage.length : 'unknown'}`, tone: usageResult.ok && usageResult.usage.length > 0 ? 'info' : 'neutral' },
+              { label: `Site: ${assetResult.asset.siteLabel ?? 'none'}`, tone: assetResult.asset.siteLabel ? 'success' : 'warning' },
+            ]}
+            primaryAction={{ label: 'Upload New Asset', href: '/admin/assets/upload' }}
+            secondaryActions={[{ label: 'Back to Asset Library', href: '/admin/assets', tone: 'ghost' }]}
+          />
 
           <div className="asset-detail__grid">
-            <article className="asset-detail__panel">
-              <h2 className="asset-detail__panel-title">Asset information</h2>
+            <AdminCard
+              title="Asset Identity"
+              description="Core file details, current status, and association context."
+              className="asset-detail__panel"
+            >
+              <div className="asset-detail__status-row">
+                <StatusBadge
+                  status={assetResult.asset.assetStatus}
+                  variant={assetResult.asset.assetStatus === 'active' ? 'ready' : undefined}
+                />
+                <StatusBadge
+                  status={usageResult.ok ? (usageResult.usage.length > 0 ? 'used' : 'unused') : 'unknown'}
+                  label={usageResult.ok
+                    ? (usageResult.usage.length > 0
+                      ? `${usageResult.usage.length} usage reference${usageResult.usage.length === 1 ? '' : 's'}`
+                      : 'Unused')
+                    : 'Usage check unavailable'}
+                  variant={usageResult.ok ? (usageResult.usage.length > 0 ? 'processing' : 'neutral') : 'pending'}
+                />
+              </div>
 
               <div className="asset-detail__preview-wrap">
                 {assetResult.asset.publicUrl ? (
@@ -115,33 +141,46 @@ export default async function AdminAssetDetailPage({ params }: PageProps) {
                 <div><dt>Last updated</dt><dd>{formatDateTime(assetResult.asset.updatedAt)}</dd></div>
               </dl>
 
-              {/*
-               * Future Phase 7+ extension point: attach delete/replace/history controls
-               * for this specific asset record in this action strip.
-               */}
+              {!hasText(assetResult.asset.altText) || !hasText(assetResult.asset.caption) || !assetResult.asset.siteId ? (
+                <p className="asset-detail__metadata-prompt" role="status">
+                  Metadata prompt:
+                  {!hasText(assetResult.asset.altText) ? ' add alt text.' : ''}
+                  {!hasText(assetResult.asset.caption) ? ' add caption.' : ''}
+                  {!assetResult.asset.siteId ? ' assign a site.' : ''}
+                </p>
+              ) : null}
+            </AdminCard>
+
+            <div className="asset-detail__right-column">
+              <AssetMetadataEditorForm
+                assetId={assetResult.asset.id}
+                initialFileName={assetResult.asset.fileName}
+                initialAltText={assetResult.asset.altText}
+                initialCaption={assetResult.asset.caption}
+                initialSiteId={assetResult.asset.siteId}
+                sites={sitesResult.ok
+                  ? sitesResult.sites.map((site) => ({
+                    id: site.id,
+                    slug: site.slug,
+                    name: site.name,
+                    status: site.status,
+                  }))
+                  : []}
+              />
+
+              <AdminCard
+                title="Archive and Delete"
+                description="Destructive actions are separated and guarded by current usage checks."
+                tone="warning"
+              >
               <AssetCleanupControls
                 assetId={assetResult.asset.id}
                 assetStatus={assetResult.asset.assetStatus}
                 usageCount={usageResult.ok ? usageResult.usage.length : null}
                 usageError={usageResult.ok ? null : usageResult.error}
               />
-            </article>
-
-            <AssetMetadataEditorForm
-              assetId={assetResult.asset.id}
-              initialFileName={assetResult.asset.fileName}
-              initialAltText={assetResult.asset.altText}
-              initialCaption={assetResult.asset.caption}
-              initialSiteId={assetResult.asset.siteId}
-              sites={sitesResult.ok
-                ? sitesResult.sites.map((site) => ({
-                  id: site.id,
-                  slug: site.slug,
-                  name: site.name,
-                  status: site.status,
-                }))
-                : []}
-            />
+              </AdminCard>
+            </div>
           </div>
 
           {!sitesResult.ok && (
@@ -168,7 +207,7 @@ export default async function AdminAssetDetailPage({ params }: PageProps) {
                   <Link href="/admin/content-requests" className="asset-detail__usage-link">
                     Content Requests
                   </Link>{' '}
-                  via Draft Review → Layout and Assets.
+                  via Draft Review {'->'} Layout & Assets.
                 </p>
               </div>
             ) : (
@@ -221,11 +260,6 @@ export default async function AdminAssetDetailPage({ params }: PageProps) {
                   </tbody>
                 </table>
 
-                {/*
-                 * Future safety attachment point:
-                 * pre-delete/pre-replace safeguards should consult this usage set
-                 * before any destructive asset operation is allowed.
-                 */}
               </div>
             )}
           </section>
@@ -241,79 +275,7 @@ const styles = `
   .asset-detail {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-  }
-
-  .asset-detail__breadcrumb {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    font-size: 0.81rem;
-    color: #8a8a8a;
-  }
-
-  .asset-detail__crumb-link {
-    color: var(--shelly-color-accent, #0066cc);
-    text-decoration: none;
-  }
-
-  .asset-detail__crumb-link:hover {
-    text-decoration: underline;
-  }
-
-  .asset-detail__crumb-current {
-    color: #666;
-  }
-
-  .asset-detail__header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.8rem;
-    flex-wrap: wrap;
-  }
-
-  .asset-detail__title {
-    margin: 0;
-    font-size: 1.35rem;
-    color: var(--shelly-color-primary, #1a1a2e);
-  }
-
-  .asset-detail__subtitle {
-    margin: 0.35rem 0 0;
-    color: #666;
-    font-size: 0.9rem;
-  }
-
-  .asset-detail__top-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.55rem;
-  }
-
-  .asset-detail__btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    padding: 0.45rem 0.82rem;
-    text-decoration: none;
-    font-size: 0.85rem;
-    font-weight: 600;
-  }
-
-  .asset-detail__btn--primary {
-    color: #fff;
-    background: var(--shelly-color-accent, #0066cc);
-    border-color: var(--shelly-color-accent, #0066cc);
-  }
-
-  .asset-detail__btn--ghost {
-    color: #333;
-    background: #fff;
-    border-color: #d2d2d2;
+    gap: 0.9rem;
   }
 
   .asset-detail__grid {
@@ -323,20 +285,21 @@ const styles = `
     align-items: start;
   }
 
-  .asset-detail__panel {
-    border: 1px solid var(--shelly-color-border, #e0e0e0);
-    border-radius: 8px;
-    background: #fff;
-    padding: 1rem;
+  .asset-detail__right-column {
     display: flex;
     flex-direction: column;
     gap: 0.8rem;
   }
 
-  .asset-detail__panel-title {
-    margin: 0;
-    font-size: 1rem;
-    color: var(--shelly-color-primary, #1a1a2e);
+  .asset-detail__panel {
+    height: fit-content;
+  }
+
+  .asset-detail__status-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
   }
 
   .asset-detail__preview-wrap {
@@ -382,6 +345,16 @@ const styles = `
     margin: 0;
     color: #1f1f1f;
     overflow-wrap: anywhere;
+  }
+
+  .asset-detail__metadata-prompt {
+    margin: 0;
+    border: 1px dashed #e4d0a4;
+    background: #fffaf0;
+    color: #7a5a1f;
+    border-radius: 6px;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.82rem;
   }
 
   .asset-detail__future-actions {

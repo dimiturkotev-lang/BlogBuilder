@@ -42,6 +42,9 @@ import { fetchBriefForReview } from '@/lib/admin/brief-review'
 import { BriefReviewForm } from './BriefReviewForm'
 import { EditorialWorkflowHeader } from '../../../_components/EditorialWorkflowHeader'
 import { AdminPageHeader } from '../../../_components/AdminPageHeader'
+import { AdminCard } from '../../../_components/AdminCard'
+import { StatusBadge } from '../../../_components/StatusBadge'
+import { AdminContextSubnav } from '../../../_components/AdminContextSubnav'
 
 // ─── Route config ─────────────────────────────────────────────────────────────
 
@@ -126,8 +129,16 @@ export default async function BriefReviewPage({ params }: PageProps) {
         ]}
       />
 
-      {/* ── Additional context metadata ──────────────────────────────────── */}
-      <div className="br-header">
+      <AdminContextSubnav
+        ariaLabel="Editorial workflow navigation"
+        items={[
+          { label: 'Queue', href: '/admin/content-requests', match: 'exact' },
+          { label: 'Request Overview', href: `/admin/content-requests/${id}`, match: 'exact' },
+          { label: 'GPT1 Brief', href: `/admin/content-requests/${id}/brief`, match: 'prefix' },
+        ]}
+      />
+
+      <AdminCard title="Brief Context" description="Review metadata and IDs before editing the brief payload.">
         <div className="br-header__meta">
           <span className="br-header__date">
             Generated {formatDateTime(data.createdAt)}
@@ -135,9 +146,14 @@ export default async function BriefReviewPage({ params }: PageProps) {
               <> · Updated {formatDateTime(data.updatedAt)}</>
             )}
           </span>
+          <StatusBadge status={data.briefStatus} label={`Brief: ${data.briefStatus}`} />
+          {data.handoff ? (
+            <StatusBadge status={data.handoff.handoffStatus} label={`Handoff: ${data.handoff.handoffStatus}`} />
+          ) : (
+            <StatusBadge status="needs_changes" label="Handoff: missing" />
+          )}
         </div>
 
-        {/* Internal IDs — visible for ops reference */}
         <details className="br-header__ids">
           <summary className="br-header__ids-toggle">Internal IDs</summary>
           <dl className="br-ids-dl">
@@ -158,17 +174,15 @@ export default async function BriefReviewPage({ params }: PageProps) {
           </dl>
         </details>
 
-        {/* Workflow reminder:
-            GPT 2 should only be run after this review is complete and saved. */}
         <div className="br-workflow-hint" role="note">
-          <strong>Before running GPT 2:</strong> review and save your edits below.
+          <strong>Before running GPT2:</strong> review and save your edits below.
           Then return to the{' '}
           <Link href={`/admin/content-requests/${id}`} className="br-workflow-hint__link">
             request detail page
           </Link>{' '}
-          to trigger GPT 2.
+          to run GPT2.
         </div>
-      </div>
+      </AdminCard>
 
       <EditorialWorkflowHeader
         currentStep="GPT1 Brief"

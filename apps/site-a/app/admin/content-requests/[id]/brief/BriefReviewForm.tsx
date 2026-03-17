@@ -11,10 +11,12 @@
  * they remain available without dominating the page.
  */
 
-import { useState, useTransition } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import type { BriefReviewData, BriefReviewSource, BriefReviewClaim } from '@/lib/admin/brief-review'
 import { saveBriefReview } from '@/app/admin/actions/save-brief-review'
 import type { SaveBriefReviewResult } from '@/app/admin/actions/save-brief-review'
+import { StatusBadge } from '@/app/admin/_components/StatusBadge'
+import { PageActionBar, PageActionLink } from '@/app/admin/_components/PageActionBar'
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -63,6 +65,30 @@ function hasText(value: string | null | undefined): boolean {
   return Boolean(value && value.trim())
 }
 
+interface BriefSnapshot {
+  briefSummary: string
+  angle: string
+  audience: string
+  searchIntent: string
+  seoDirection: string
+  handoffSummary: string
+  writingInstructions: string
+  imageDirection: string
+}
+
+function createBriefSnapshot(data: BriefReviewData): BriefSnapshot {
+  return {
+    briefSummary: data.briefSummary ?? '',
+    angle: data.angle ?? '',
+    audience: data.audience ?? '',
+    searchIntent: data.searchIntent ?? '',
+    seoDirection: data.seoDirection ?? '',
+    handoffSummary: data.handoff?.handoffSummary ?? '',
+    writingInstructions: data.handoff?.writingInstructions ?? '',
+    imageDirection: data.handoff?.imageDirection ?? '',
+  }
+}
+
 // ─── Source evidence summary bar ──────────────────────────────────────────────
 
 function SourceSummaryBar({ sources }: { sources: BriefReviewSource[] }) {
@@ -104,21 +130,24 @@ function ClaimSummaryBar({ claims }: { claims: BriefReviewClaim[] }) {
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function BriefReviewForm({ data }: BriefReviewFormProps) {
+  const initialSnapshot = createBriefSnapshot(data)
+
   // ── Brief field state ──────────────────────────────────────────────────────
-  const [briefSummary, setBriefSummary] = useState(data.briefSummary ?? '')
-  const [angle, setAngle] = useState(data.angle ?? '')
-  const [audience, setAudience] = useState(data.audience ?? '')
-  const [searchIntent, setSearchIntent] = useState(data.searchIntent ?? '')
-  const [seoDirection, setSeoDirection] = useState(data.seoDirection ?? '')
+  const [briefSummary, setBriefSummary] = useState(initialSnapshot.briefSummary)
+  const [angle, setAngle] = useState(initialSnapshot.angle)
+  const [audience, setAudience] = useState(initialSnapshot.audience)
+  const [searchIntent, setSearchIntent] = useState(initialSnapshot.searchIntent)
+  const [seoDirection, setSeoDirection] = useState(initialSnapshot.seoDirection)
 
   // ── Writer handoff field state ─────────────────────────────────────────────
-  const [handoffSummary, setHandoffSummary] = useState(data.handoff?.handoffSummary ?? '')
-  const [writingInstructions, setWritingInstructions] = useState(data.handoff?.writingInstructions ?? '')
-  const [imageDirection, setImageDirection] = useState(data.handoff?.imageDirection ?? '')
+  const [handoffSummary, setHandoffSummary] = useState(initialSnapshot.handoffSummary)
+  const [writingInstructions, setWritingInstructions] = useState(initialSnapshot.writingInstructions)
+  const [imageDirection, setImageDirection] = useState(initialSnapshot.imageDirection)
 
   // ── Action state ───────────────────────────────────────────────────────────
   const [isPending, startTransition] = useTransition()
   const [saveResult, setSaveResult] = useState<SaveBriefReviewResult | null>(null)
+  const [savedSnapshot, setSavedSnapshot] = useState<BriefSnapshot>(initialSnapshot)
 
   const keyTakeaways = data.keyTakeaways
   const outlineItems = keyTakeaways?.recommended_outline ?? []
@@ -126,6 +155,33 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
   const importantFacts = keyTakeaways?.facts_to_include ?? keyTakeaways?.important_facts ?? []
   const cautions = keyTakeaways?.cautions_or_evidence_gaps ?? keyTakeaways?.cautions ?? []
   const handoffWordCount = toWordCount(handoffSummary)
+
+  const isDirty = useMemo(() => (
+    briefSummary !== savedSnapshot.briefSummary
+    || angle !== savedSnapshot.angle
+    || audience !== savedSnapshot.audience
+    || searchIntent !== savedSnapshot.searchIntent
+    || seoDirection !== savedSnapshot.seoDirection
+    || handoffSummary !== savedSnapshot.handoffSummary
+    || writingInstructions !== savedSnapshot.writingInstructions
+    || imageDirection !== savedSnapshot.imageDirection
+  ), [
+    briefSummary,
+    angle,
+    audience,
+    searchIntent,
+    seoDirection,
+    handoffSummary,
+    writingInstructions,
+    imageDirection,
+    savedSnapshot,
+  ])
+
+  const saveStateLabel = isPending
+    ? 'Saving brief...'
+    : saveResult?.ok
+      ? (isDirty ? 'Saved, with new unsaved edits' : 'Saved')
+      : (isDirty ? 'Unsaved changes' : 'No unsaved changes')
 
   // ── Submit ─────────────────────────────────────────────────────────────────
   function handleSubmit(e: React.FormEvent) {
@@ -145,6 +201,18 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
         imageDirection,
       })
       setSaveResult(result)
+      if (result.ok) {
+        setSavedSnapshot({
+          briefSummary,
+          angle,
+          audience,
+          searchIntent,
+          seoDirection,
+          handoffSummary,
+          writingInstructions,
+          imageDirection,
+        })
+      }
       if (typeof window !== 'undefined') {
         setTimeout(() => {
           document.getElementById('brf-save-status')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -155,7 +223,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="brf-form" aria-label="Editorial Brief">
-      <section className="brf-section">
+      <section className="brf-section brf-section--overview">
         <header className="brf-section__header">
           <span className="brf-section__num" aria-hidden>1</span>
           <h2 className="brf-section__heading">Overview</h2>
@@ -209,7 +277,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
         </div>
       </section>
 
-      <section className="brf-section">
+      <section className="brf-section brf-section--supporting">
         <header className="brf-section__header">
           <span className="brf-section__num" aria-hidden>3</span>
           <h2 className="brf-section__heading">Audience and Intent</h2>
@@ -346,39 +414,46 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
           <h2 className="brf-section__heading">Source Summary</h2>
         </header>
 
-        {hasText(keyTakeaways?.source_summary) ? (
-          <p className="brf-readable">{keyTakeaways?.source_summary}</p>
-        ) : (
-          <p className="brf-empty">No source summary was provided.</p>
-        )}
+        <details className="brf-disclosure">
+          <summary className="brf-disclosure__toggle">Show source summary</summary>
+          {hasText(keyTakeaways?.source_summary) ? (
+            <p className="brf-readable">{keyTakeaways?.source_summary}</p>
+          ) : (
+            <p className="brf-empty">No source summary was provided.</p>
+          )}
+        </details>
       </section>
 
-      <section className="brf-section">
+      <section className="brf-section brf-section--supporting">
         <header className="brf-section__header">
           <span className="brf-section__num" aria-hidden>10</span>
           <h2 className="brf-section__heading">Claim Verification Summary</h2>
         </header>
 
-        {hasText(keyTakeaways?.claim_verification_summary) ? (
-          <p className="brf-readable">{keyTakeaways?.claim_verification_summary}</p>
-        ) : (
-          <p className="brf-empty">No claim verification summary was provided.</p>
-        )}
+        <details className="brf-disclosure">
+          <summary className="brf-disclosure__toggle">Show claim verification summary</summary>
+          {hasText(keyTakeaways?.claim_verification_summary) ? (
+            <p className="brf-readable">{keyTakeaways?.claim_verification_summary}</p>
+          ) : (
+            <p className="brf-empty">No claim verification summary was provided.</p>
+          )}
+        </details>
       </section>
 
       <section className="brf-section brf-section--handoff">
         <header className="brf-section__header">
-          <span className="brf-section__num" aria-hidden>11</span>
-          <h2 className="brf-section__heading">Writer Handoff for GPT 2</h2>
+          <span className="brf-section__num" aria-hidden>H</span>
+          <h2 className="brf-section__heading">Writer Handoff for GPT2</h2>
           {data.handoff && (
-            <span className={`brf-badge brf-badge--${data.handoff.handoffStatus} brf-badge--inline`}>
-              {data.handoff.handoffStatus}
-            </span>
+            <StatusBadge
+              status={data.handoff.handoffStatus}
+              className="brf-badge--inline"
+            />
           )}
         </header>
 
         <p className="brf-handoff-note">
-          This is the short operational dispatch for GPT 2, not the full editorial brief.
+          This is the short operational dispatch for GPT2, not the full editorial brief.
         </p>
 
         {data.handoff ? (
@@ -386,7 +461,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
             <div className="brf-field">
               <label className="brf-label" htmlFor="brf-handoff-summary">
                 Writer Brief
-                <span className="brf-label__hint"> — concise operational summary for GPT 2</span>
+                <span className="brf-label__hint"> — concise operational summary for GPT2</span>
               </label>
               <p className="brf-inline-meta">
                 {handoffWordCount} word{handoffWordCount === 1 ? '' : 's'}
@@ -397,7 +472,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
                 value={handoffSummary}
                 onChange={(e) => setHandoffSummary(e.target.value)}
                 rows={4}
-                placeholder="Operational handoff for GPT 2 in concise language…"
+                placeholder="Operational handoff for GPT2 in concise language..."
                 disabled={isPending}
               />
             </div>
@@ -441,7 +516,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
         )}
       </section>
 
-      <section className="brf-section">
+      <section className="brf-section brf-section--supporting">
         <header className="brf-section__header">
           <span className="brf-section__num" aria-hidden>12</span>
           <h2 className="brf-section__heading">Supporting Sources</h2>
@@ -455,9 +530,9 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
             <SourceSummaryBar sources={data.sources} />
 
             {/* Full source list — secondary, collapsed by default when long */}
-            <details className="brf-disclosure" open={data.sources.length <= 4}>
+            <details className="brf-disclosure">
               <summary className="brf-disclosure__toggle">
-                {data.sources.length <= 4 ? 'All sources' : `Show all ${data.sources.length} sources`}
+                Show all {data.sources.length} sources
               </summary>
               <ul className="brf-source-list">
                 {data.sources.map((src) => {
@@ -498,7 +573,7 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
         )}
       </section>
 
-      <section className="brf-section">
+      <section className="brf-section brf-section--supporting">
         <header className="brf-section__header">
           <span className="brf-section__num" aria-hidden>13</span>
           <h2 className="brf-section__heading">Supporting Claims</h2>
@@ -512,9 +587,9 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
             <ClaimSummaryBar claims={data.claims} />
 
             {/* Full claim list — secondary, collapsed by default when long */}
-            <details className="brf-disclosure" open={data.claims.length <= 5}>
+            <details className="brf-disclosure">
               <summary className="brf-disclosure__toggle">
-                {data.claims.length <= 5 ? 'All claims' : `Show all ${data.claims.length} claims`}
+                Show all {data.claims.length} claims
               </summary>
               <ol className="brf-claim-list">
                 {data.claims.map((claim) => (
@@ -545,26 +620,32 @@ export function BriefReviewForm({ data }: BriefReviewFormProps) {
             aria-live="polite"
           >
             {saveResult.ok
-              ? '✓ Brief saved. Review the handoff section before running GPT 2.'
+              ? '✓ Brief saved. Review the handoff section before running GPT2.'
               : `✗ ${saveResult.error ?? 'Save failed. Please try again.'}`}
           </div>
         )}
 
-        <div className="brf-actions">
-          <button type="submit" className="brf-btn brf-btn--primary" disabled={isPending}>
-            {isPending ? 'Saving…' : 'Save Brief'}
-          </button>
-          <a href={`/admin/content-requests/${data.contentRequestId}`} className="brf-btn brf-btn--ghost">
-            ← Back to request
-          </a>
-        </div>
-
-        {/* GPT 2 pipeline continuation:
-            After saving, return to the request detail page to trigger GPT 2.
-            GPT 2 is triggered there — not from this review page. */}
-        <p className="brf-hint">
-          Save your edits, then return to the request detail page to run GPT 2 and generate the article draft.
-        </p>
+        <PageActionBar
+          className="brf-sticky-actions"
+          primary={(
+            <button type="submit" className="brf-btn brf-btn--primary" disabled={isPending}>
+              {isPending ? 'Saving...' : 'Save Brief'}
+            </button>
+          )}
+          secondary={[
+            <PageActionLink
+              key="back"
+              href={`/admin/content-requests/${data.contentRequestId}`}
+              label="Back to request"
+              tone="ghost"
+            />,
+          ]}
+          hint={(
+            <span className={`brf-save-indicator brf-save-indicator--${isPending ? 'saving' : isDirty ? 'dirty' : 'clean'}`}>
+              {saveStateLabel}. Save your edits, then return to the request detail page to run GPT2.
+            </span>
+          )}
+        />
       </section>
 
       <style>{STYLES}</style>
@@ -580,6 +661,7 @@ const STYLES = `
     flex-direction: column;
     gap: 0;
     max-width: 900px;
+    padding-bottom: 6.5rem;
   }
 
   .brf-section {
@@ -588,9 +670,24 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     gap: 1.1rem;
+    order: 3;
   }
   .brf-section:last-of-type { border-bottom: none; }
-  .brf-section--actions { padding-top: 1.5rem; gap: 0.75rem; }
+  .brf-section--overview { order: 1; }
+  .brf-section--handoff { order: 2; }
+  .brf-section--supporting {
+    order: 20;
+    padding: 1.1rem;
+    border: 1px dashed #d6dbe3;
+    border-radius: 10px;
+    background: #fafbfd;
+  }
+  .brf-section--actions {
+    order: 99;
+    padding-top: 1.5rem;
+    gap: 0.75rem;
+    border-bottom: none;
+  }
   .brf-section--handoff {
     background: linear-gradient(180deg, rgba(5, 124, 91, 0.05), rgba(5, 124, 91, 0.01));
     border: 1px solid rgba(5, 124, 91, 0.2);
@@ -763,6 +860,7 @@ const STYLES = `
     border: 1px solid var(--shelly-color-border, #e5e5e5);
     border-radius: 6px;
     overflow: hidden;
+    background: #fff;
   }
   .brf-disclosure__toggle {
     display: block;
@@ -779,6 +877,9 @@ const STYLES = `
   .brf-disclosure__toggle::before { content: '+ '; }
   details[open] .brf-disclosure__toggle::before { content: '− '; }
   .brf-disclosure__toggle:hover { background: #efefef; }
+  .brf-disclosure > p {
+    padding: 0.8rem;
+  }
 
   .brf-source-list {
     list-style: none;
@@ -890,12 +991,6 @@ const STYLES = `
   .brf-badge--verification-excluded   { background: #f5f5f5; color: #888; border-color: #ddd; }
 
   /* ── Actions ─────────────────────────────────────────────────────────────── */
-  .brf-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
   .brf-btn {
     display: inline-flex;
     align-items: center;
@@ -933,17 +1028,37 @@ const STYLES = `
   .brf-status--ok    { background: #e8f5e9; color: #2e7d32; border: 1px solid #c8e6c9; }
   .brf-status--error { background: #fce4ec; color: #880e4f; border: 1px solid #f8bbd0; }
 
+  .brf-sticky-actions {
+    position: sticky;
+    bottom: 0.75rem;
+    z-index: 10;
+    background: rgba(255, 255, 255, 0.97);
+    border: 1px solid var(--shelly-color-border, #e0e0e0);
+    border-radius: 10px;
+    padding: 0.9rem;
+    margin-top: 0;
+    backdrop-filter: blur(2px);
+  }
+  .brf-save-indicator {
+    font-style: normal;
+    font-weight: 600;
+  }
+  .brf-save-indicator--saving { color: #1e5b98; }
+  .brf-save-indicator--dirty { color: #8d5a0a; }
+  .brf-save-indicator--clean { color: #2e7d32; }
+
   .brf-empty {
     margin: 0;
     font-size: 0.88rem;
     color: #7c7c8e;
     font-style: italic;
   }
-  .brf-hint {
-    margin: 0;
-    font-size: 0.8rem;
-    color: #6c6c7c;
-    font-style: italic;
-    line-height: 1.5;
+
+  @media (max-width: 760px) {
+    .brf-form { padding-bottom: 8rem; }
+    .brf-sticky-actions {
+      bottom: 0;
+      border-radius: 8px;
+    }
   }
 `

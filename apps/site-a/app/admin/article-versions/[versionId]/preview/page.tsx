@@ -5,6 +5,9 @@ import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-s
 import { fetchFinalPreviewData } from '@/lib/admin/final-preview'
 import { FinalApprovalPanel } from './FinalApprovalPanel'
 import { AdminPageHeader } from '../../../_components/AdminPageHeader'
+import { AdminCard } from '../../../_components/AdminCard'
+import { PageActionBar, PageActionLink } from '../../../_components/PageActionBar'
+import { AdminContextSubnav } from '../../../_components/AdminContextSubnav'
 
 export const dynamic = 'force-dynamic'
 
@@ -75,8 +78,20 @@ export default async function FinalPreviewPage({ params }: PageProps) {
         ]}
       />
 
+      <AdminContextSubnav
+        ariaLabel="Editorial workflow navigation"
+        items={[
+          { label: 'Queue', href: '/admin/content-requests', match: 'exact' },
+          { label: 'Request Overview', href: `/admin/content-requests/${context.contentRequestId}`, match: 'exact' },
+          { label: 'GPT1 Brief', href: `/admin/content-requests/${context.contentRequestId}/brief`, match: 'prefix' },
+          { label: 'GPT2 Draft', href: `/admin/article-versions/${context.versionId}/proofread`, match: 'prefix' },
+          { label: 'Layout & Assets', href: `/admin/article-versions/${context.versionId}/layout-assets`, match: 'prefix' },
+          { label: 'Preview', href: `/admin/article-versions/${context.versionId}/preview`, match: 'prefix' },
+        ]}
+      />
+
       {issues.length > 0 && (
-        <section className="fp-issues" aria-live="polite">
+        <AdminCard title="Preview inputs are incomplete" tone="warning">
           <h2>Preview inputs are incomplete</h2>
           <p>
             Review these warnings while validating the live layout output below.
@@ -89,15 +104,19 @@ export default async function FinalPreviewPage({ params }: PageProps) {
               </li>
             ))}
           </ul>
-          <div className="fp-actions">
-            <Link href={`/admin/article-versions/${context.versionId}/layout-assets`} className="fp-btn fp-btn--primary">
-              Open Layout and Assets
-            </Link>
-            <Link href={`/admin/article-versions/${context.versionId}/proofread`} className="fp-btn fp-btn--ghost">
-              Back to Draft Review
-            </Link>
-          </div>
-        </section>
+
+          <PageActionBar
+            primary={<PageActionLink href={`/admin/article-versions/${context.versionId}/layout-assets`} label="Open Layout & Assets" tone="primary" />}
+            secondary={[
+              <PageActionLink
+                key="draft"
+                href={`/admin/article-versions/${context.versionId}/proofread`}
+                label="Back to Draft Review"
+                tone="ghost"
+              />,
+            ]}
+          />
+        </AdminCard>
       )}
 
       {payload ? (
@@ -106,10 +125,9 @@ export default async function FinalPreviewPage({ params }: PageProps) {
           <ArticleRenderer payload={payload} />
         </section>
       ) : (
-        <section className="fp-issues" aria-live="polite">
-          <h2>Preview unavailable</h2>
+        <AdminCard title="Preview unavailable" tone="warning">
           <p>The draft exists, but preview inputs are incomplete.</p>
-        </section>
+        </AdminCard>
       )}
 
       <FinalApprovalPanel
@@ -294,6 +312,10 @@ const PAGE_STYLES = `
   .fp-approval__value {
     font-size: 0.85rem;
     color: #1f3342;
+  }
+
+  .fp-approval__value > .admin-status-badge {
+    font-size: 0.68rem;
   }
 
   .fp-approval__code {

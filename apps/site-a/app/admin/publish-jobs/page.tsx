@@ -21,6 +21,10 @@ import {
   runReconcileRecentPublishedJobsAction,
 } from '../actions/run-publish-jobs'
 import { AdminPageHeader } from '../_components/AdminPageHeader'
+import { AdminCard } from '../_components/AdminCard'
+import { StatusBadge } from '../_components/StatusBadge'
+import { PageActionBar, PageActionLink } from '../_components/PageActionBar'
+import { AdminContextSubnav } from '../_components/AdminContextSubnav'
 
 export const dynamic = 'force-dynamic'
 
@@ -90,7 +94,7 @@ function renderRecentRows(rows: PublishJobAdminRow[]): React.ReactNode {
     <tr key={row.id}>
       <td><code>{row.id}</code></td>
       <td>{row.site_domain ?? row.site_slug ?? '-'}</td>
-      <td>{row.job_status}</td>
+      <td><StatusBadge status={row.job_status} /></td>
       <td>{row.attempt_count} / {row.max_attempts}</td>
       <td>{row.execution_source_label}</td>
       <td>{row.execution_worker_id ?? '-'}</td>
@@ -112,11 +116,7 @@ function renderReconciliationRows(rows: PublishReconciliationLogRow[], emptyMess
   return rows.map((row) => (
     <tr key={row.log_id}>
       <td><code>{row.publish_job_id}</code></td>
-      <td>
-        <span className={`publish-admin__badge publish-admin__badge--${row.outcome}`}>
-          {row.outcome}
-        </span>
-      </td>
+      <td><StatusBadge status={row.outcome} label={row.outcome} /></td>
       <td>{row.reason_codes.length > 0 ? row.reason_codes.join(', ') : '-'}</td>
       <td>{formatDateTime(row.created_at)}</td>
       <td>
@@ -186,12 +186,17 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
   const reconciliationAttentionRows = reconciliationResult.rows.filter(
     (row) => row.outcome === 'mismatch' || row.outcome === 'missing',
   )
+  const recentFailedCount = observabilityResult.summary.recent_failed_count
+  const recentRetryScheduledCount = observabilityResult.summary.recent_retry_scheduled_count
+  const queuedOrRetryCount = jobsResult.rows.filter(
+    (row) => row.job_status === 'queued' || row.job_status === 'retry_scheduled',
+  ).length
 
   return (
     <section className="publish-admin">
       <AdminPageHeader
-        title="Publish Jobs (Internal Debug + Health)"
-        description="Internal Phase 8 operations surface for execution and observability using publish_jobs as source of truth."
+        title="Publish Jobs Operations"
+        description="Segmented Phase 8 operations surface: run/remediate jobs, check health, reconcile output state, and inspect recent jobs."
         breadcrumbs={[
           { label: 'Admin', href: '/admin' },
           { label: 'Publish Jobs' },
@@ -202,6 +207,33 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
           { label: `Window: ${selectedWindow}`, tone: 'neutral' },
         ]}
       />
+
+      <AdminContextSubnav
+        ariaLabel="Publishing navigation"
+        items={[
+          { label: 'Publish Operations', href: '/admin/publish-jobs', match: 'exact' },
+          { label: 'Validation', href: '/admin/publish-jobs/validation', match: 'prefix' },
+        ]}
+      />
+
+      <nav className="publish-admin__segment-nav" aria-label="Publish jobs page sections">
+        <a className="publish-admin__segment-link" href="#operations">
+          <span>Operations</span>
+          <span className="publish-admin__segment-count">{queuedOrRetryCount} queued/retry</span>
+        </a>
+        <a className="publish-admin__segment-link" href="#health">
+          <span>Health</span>
+          <span className="publish-admin__segment-count">{recentFailedCount} failed</span>
+        </a>
+        <a className="publish-admin__segment-link" href="#reconciliation">
+          <span>Reconciliation</span>
+          <span className="publish-admin__segment-count">{reconciliationAttentionRows.length} attention</span>
+        </a>
+        <a className="publish-admin__segment-link" href="#recent-jobs">
+          <span>Recent Jobs</span>
+          <span className="publish-admin__segment-count">{jobsResult.total} rows</span>
+        </a>
+      </nav>
 
       {feedbackOutcome ? (
         <div className={`publish-admin__feedback publish-admin__feedback--${feedbackOutcome}`}>
@@ -253,364 +285,419 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
         </div>
       ) : null}
 
-      <div className="publish-admin__controls">
-        <form method="get" action="/admin/publish-jobs" className="publish-admin__control-card">
-          <h2>Filters</h2>
-          <label htmlFor="publish-status">Status</label>
-          <select id="publish-status" name="status" defaultValue={selectedStatus}>
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-          <label htmlFor="publish-window">Health window</label>
-          <select id="publish-window" name="window" defaultValue={selectedWindow}>
-            {PUBLISH_METRIC_WINDOWS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-          <button type="submit">Apply filters</button>
-        </form>
+      <section id="operations" className="publish-admin__segment publish-admin__segment--operations">
+        <AdminCard
+          className="publish-admin__segment-card publish-admin__segment-card--operations"
+          tone="warning"
+          title="Operations"
+          description="Manual controls and debug actions. Use these when scheduled publishing or automated retries need intervention."
+        >
+          <div className="publish-admin__controls">
+            <form method="get" action="/admin/publish-jobs" className="publish-admin__control-card">
+              <h3>Filters</h3>
+              <label htmlFor="publish-status">Status</label>
+              <select id="publish-status" name="status" defaultValue={selectedStatus}>
+                {STATUS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <label htmlFor="publish-window">Health window</label>
+              <select id="publish-window" name="window" defaultValue={selectedWindow}>
+                {PUBLISH_METRIC_WINDOWS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <button type="submit">Apply filters</button>
+            </form>
 
-        <form action={runPublishJobByIdAction} className="publish-admin__control-card">
-          <h2>Run Specific Job</h2>
-          <p>Debug execution for claimable queued/retry jobs. Use remediation actions below for failed/mismatched cases.</p>
-          <label htmlFor="job-id">Publish job ID</label>
-          <input id="job-id" name="job_id" type="text" placeholder="UUID" required />
-          <input type="hidden" name="status" value={selectedStatus} />
-          <input type="hidden" name="window" value={selectedWindow} />
-          <button type="submit">Run job by id</button>
-        </form>
+            <form action={runPublishJobByIdAction} className="publish-admin__control-card">
+              <h3>Run Specific Job</h3>
+              <p>Debug execution for claimable queued/retry jobs. Use remediation actions below for failed/mismatched cases.</p>
+              <label htmlFor="job-id">Publish job ID</label>
+              <input id="job-id" name="job_id" type="text" placeholder="UUID" required />
+              <input type="hidden" name="status" value={selectedStatus} />
+              <input type="hidden" name="window" value={selectedWindow} />
+              <button type="submit">Run job by id</button>
+            </form>
 
-        <form action={runManualRetryFailedPublishJobAction} className="publish-admin__control-card">
-          <h2>Manual Retry (Failed)</h2>
-          <p>Eligibility: only <code>failed</code> jobs. Prepares retry then executes through the existing publish runner.</p>
-          <label htmlFor="manual-retry-job-id">Failed publish job ID</label>
-          <input id="manual-retry-job-id" name="job_id" type="text" placeholder="UUID" required />
-          <input type="hidden" name="status" value={selectedStatus} />
-          <input type="hidden" name="window" value={selectedWindow} />
-          <button type="submit">Retry failed job</button>
-        </form>
+            <form action={runManualRetryFailedPublishJobAction} className="publish-admin__control-card">
+              <h3>Manual Retry (Failed)</h3>
+              <p>Eligibility: only <code>failed</code> jobs. Prepares retry then executes through the existing publish runner.</p>
+              <label htmlFor="manual-retry-job-id">Failed publish job ID</label>
+              <input id="manual-retry-job-id" name="job_id" type="text" placeholder="UUID" required />
+              <input type="hidden" name="status" value={selectedStatus} />
+              <input type="hidden" name="window" value={selectedWindow} />
+              <button type="submit">Retry failed job</button>
+            </form>
 
-        <form action={runManualRepublishMismatchedJobAction} className="publish-admin__control-card">
-          <h2>Manual Republish (Mismatch)</h2>
-          <p>Eligibility: published jobs with latest reconciliation outcome <code>mismatch</code>/<code>missing</code>.</p>
-          <label htmlFor="manual-republish-job-id">Published job ID</label>
-          <input id="manual-republish-job-id" name="job_id" type="text" placeholder="UUID" required />
-          <input type="hidden" name="status" value={selectedStatus} />
-          <input type="hidden" name="window" value={selectedWindow} />
-          <button type="submit">Republish mismatched job</button>
-        </form>
+            <form action={runManualRepublishMismatchedJobAction} className="publish-admin__control-card">
+              <h3>Manual Republish (Mismatch)</h3>
+              <p>Eligibility: published jobs with latest reconciliation outcome <code>mismatch</code>/<code>missing</code>.</p>
+              <label htmlFor="manual-republish-job-id">Published job ID</label>
+              <input id="manual-republish-job-id" name="job_id" type="text" placeholder="UUID" required />
+              <input type="hidden" name="status" value={selectedStatus} />
+              <input type="hidden" name="window" value={selectedWindow} />
+              <button type="submit">Republish mismatched job</button>
+            </form>
 
-        <form action={runNextPublishJobAction} className="publish-admin__control-card">
-          <h2>Run Next Eligible</h2>
-          <p>Claims and executes the next site-a eligible queued/retry job.</p>
-          <input type="hidden" name="status" value={selectedStatus} />
-          <input type="hidden" name="window" value={selectedWindow} />
-          <button type="submit">Run next eligible job</button>
-        </form>
+            <form action={runNextPublishJobAction} className="publish-admin__control-card">
+              <h3>Run Next Eligible</h3>
+              <p>Claims and executes the next site-a eligible queued/retry job.</p>
+              <input type="hidden" name="status" value={selectedStatus} />
+              <input type="hidden" name="window" value={selectedWindow} />
+              <button type="submit">Run next eligible job</button>
+            </form>
 
-        <form action={runReconcilePublishJobByIdAction} className="publish-admin__control-card">
-          <h2>Reconcile One Published Job</h2>
-          <label htmlFor="reconcile-job-id">Publish job ID</label>
-          <input id="reconcile-job-id" name="job_id" type="text" placeholder="UUID" required />
-          <input type="hidden" name="status" value={selectedStatus} />
-          <input type="hidden" name="window" value={selectedWindow} />
-          <button type="submit">Run reconciliation by id</button>
-        </form>
+            <form action={runReconcilePublishJobByIdAction} className="publish-admin__control-card">
+              <h3>Reconcile One Published Job</h3>
+              <label htmlFor="reconcile-job-id">Publish job ID</label>
+              <input id="reconcile-job-id" name="job_id" type="text" placeholder="UUID" required />
+              <input type="hidden" name="status" value={selectedStatus} />
+              <input type="hidden" name="window" value={selectedWindow} />
+              <button type="submit">Run reconciliation by id</button>
+            </form>
 
-        <form action={runReconcileRecentPublishedJobsAction} className="publish-admin__control-card">
-          <h2>Reconcile Recent Published Jobs</h2>
-          <label htmlFor="reconcile-limit">Batch size</label>
-          <input id="reconcile-limit" name="limit" type="number" min={1} max={100} defaultValue={20} />
-          <input type="hidden" name="status" value={selectedStatus} />
-          <input type="hidden" name="window" value={selectedWindow} />
-          <button type="submit">Run recent reconciliation</button>
-        </form>
-      </div>
+            <form action={runReconcileRecentPublishedJobsAction} className="publish-admin__control-card">
+              <h3>Reconcile Recent Published Jobs</h3>
+              <label htmlFor="reconcile-limit">Batch size</label>
+              <input id="reconcile-limit" name="limit" type="number" min={1} max={100} defaultValue={20} />
+              <input type="hidden" name="status" value={selectedStatus} />
+              <input type="hidden" name="window" value={selectedWindow} />
+              <button type="submit">Run recent reconciliation</button>
+            </form>
+          </div>
 
-      <section className="publish-admin__metrics">
-        <h2>Publishing Health ({observabilityResult.windowLabel})</h2>
-        <div className="publish-admin__metric-grid">
-          <article className="publish-admin__metric"><h3>Total jobs created</h3><p>{formatNumber(observabilityResult.summary.total_jobs_created)}</p></article>
-          <article className="publish-admin__metric"><h3>Total published</h3><p>{formatNumber(observabilityResult.summary.total_published)}</p></article>
-          <article className="publish-admin__metric"><h3>Total failed</h3><p>{formatNumber(observabilityResult.summary.total_failed)}</p></article>
-          <article className="publish-admin__metric"><h3>Total retry scheduled</h3><p>{formatNumber(observabilityResult.summary.total_retry_scheduled)}</p></article>
-          <article className="publish-admin__metric"><h3>Total canceled</h3><p>{formatNumber(observabilityResult.summary.total_canceled)}</p></article>
-          <article className="publish-admin__metric"><h3>Avg attempts / published</h3><p>{formatDecimal(observabilityResult.summary.avg_attempts_per_published_job)}</p></article>
-          <article className="publish-admin__metric"><h3>Recent publish success rate</h3><p>{formatPercent(observabilityResult.summary.recent_success_rate)}</p></article>
-          <article className="publish-admin__metric"><h3>Recent failures</h3><p>{formatNumber(observabilityResult.summary.recent_failed_count)}</p></article>
-          <article className="publish-admin__metric"><h3>Recent retry scheduled</h3><p>{formatNumber(observabilityResult.summary.recent_retry_scheduled_count)}</p></article>
-          <article className="publish-admin__metric"><h3>Recent published</h3><p>{formatNumber(observabilityResult.summary.recent_published_count)}</p></article>
-        </div>
-        <p className="publish-admin__note">{observabilityResult.note}</p>
-        <p className="publish-admin__note">
-          Execution source labeling uses worker IDs from publish logs when available: manual runs are
-          <code>site-a-admin-manual-worker</code>; automation uses <code>PUBLISH_AUTOMATION_WORKER_ID</code>
-          (default <code>site-a-scheduled-publisher</code>).
-        </p>
+          <PageActionBar
+            hint="Operations intentionally sit first to support triage and remediation before deeper diagnostics."
+            secondary={[
+              <PageActionLink
+                key="open-validation"
+                href="/admin/publish-jobs/validation"
+                label="Open Phase 8 Validation"
+                tone="secondary"
+              />,
+            ]}
+          />
+        </AdminCard>
       </section>
 
-      <section>
-        <h2>Recent Reconciliation Results</h2>
-        <p className="publish-admin__note">
-          Boundary: reconciliation checks only compare expected vs observed publish state. They do not publish content.
-        </p>
-        <div className="publish-admin__table-wrap">
-          <table className="publish-admin__table publish-admin__table--compact">
-            <thead>
-              <tr>
-                <th>Job ID</th>
-                <th>Outcome</th>
-                <th>Reason codes</th>
-                <th>Checked at</th>
-                <th>Observed URL</th>
-                <th>Expected URL</th>
-                <th>Site output id</th>
-              </tr>
-            </thead>
-            <tbody>{renderReconciliationRows(reconciliationResult.rows)}</tbody>
-          </table>
-        </div>
+      <section id="health" className="publish-admin__segment">
+        <AdminCard
+          className="publish-admin__segment-card"
+          title={`Health (${observabilityResult.windowLabel})`}
+          description="Pipeline health summary and observability slices from publish job/source-of-truth data."
+        >
+          <div className="publish-admin__status-row">
+            <StatusBadge
+              status={recentFailedCount > 0 ? 'failed' : 'ready'}
+              label={`Recent failed: ${formatNumber(recentFailedCount)}`}
+            />
+            <StatusBadge
+              status={recentRetryScheduledCount > 0 ? 'queued' : 'ready'}
+              label={`Recent retry scheduled: ${formatNumber(recentRetryScheduledCount)}`}
+            />
+            <StatusBadge
+              status={observabilityResult.summary.recent_published_count > 0 ? 'published' : 'neutral'}
+              label={`Recent published: ${formatNumber(observabilityResult.summary.recent_published_count)}`}
+            />
+          </div>
+
+          <div className="publish-admin__metric-grid">
+            <article className="publish-admin__metric"><h3>Total jobs created</h3><p>{formatNumber(observabilityResult.summary.total_jobs_created)}</p></article>
+            <article className="publish-admin__metric"><h3>Total published</h3><p>{formatNumber(observabilityResult.summary.total_published)}</p></article>
+            <article className="publish-admin__metric"><h3>Total failed</h3><p>{formatNumber(observabilityResult.summary.total_failed)}</p></article>
+            <article className="publish-admin__metric"><h3>Total retry scheduled</h3><p>{formatNumber(observabilityResult.summary.total_retry_scheduled)}</p></article>
+            <article className="publish-admin__metric"><h3>Total canceled</h3><p>{formatNumber(observabilityResult.summary.total_canceled)}</p></article>
+            <article className="publish-admin__metric"><h3>Avg attempts / published</h3><p>{formatDecimal(observabilityResult.summary.avg_attempts_per_published_job)}</p></article>
+            <article className="publish-admin__metric"><h3>Recent publish success rate</h3><p>{formatPercent(observabilityResult.summary.recent_success_rate)}</p></article>
+            <article className="publish-admin__metric"><h3>Recent failures</h3><p>{formatNumber(observabilityResult.summary.recent_failed_count)}</p></article>
+            <article className="publish-admin__metric"><h3>Recent retry scheduled</h3><p>{formatNumber(observabilityResult.summary.recent_retry_scheduled_count)}</p></article>
+            <article className="publish-admin__metric"><h3>Recent published</h3><p>{formatNumber(observabilityResult.summary.recent_published_count)}</p></article>
+          </div>
+
+          <p className="publish-admin__note">{observabilityResult.note}</p>
+          <p className="publish-admin__note">
+            Execution source labeling uses worker IDs from publish logs when available: manual runs are
+            <code>site-a-admin-manual-worker</code>; automation uses <code>PUBLISH_AUTOMATION_WORKER_ID</code>
+            (default <code>site-a-scheduled-publisher</code>).
+          </p>
+
+          <details className="publish-admin__details">
+            <summary>Recent failed jobs</summary>
+            <div className="publish-admin__table-wrap">
+              <table className="publish-admin__table publish-admin__table--compact">
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Site</th>
+                    <th>Status</th>
+                    <th>Attempts</th>
+                    <th>Source</th>
+                    <th>Worker ID</th>
+                    <th>Time</th>
+                    <th>Error code</th>
+                  </tr>
+                </thead>
+                <tbody>{renderRecentRows(observabilityResult.recentFailedJobs)}</tbody>
+              </table>
+            </div>
+          </details>
+
+          <details className="publish-admin__details">
+            <summary>Recent retry-scheduled jobs</summary>
+            <div className="publish-admin__table-wrap">
+              <table className="publish-admin__table publish-admin__table--compact">
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Site</th>
+                    <th>Status</th>
+                    <th>Attempts</th>
+                    <th>Source</th>
+                    <th>Worker ID</th>
+                    <th>Time</th>
+                    <th>Error code</th>
+                  </tr>
+                </thead>
+                <tbody>{renderRecentRows(observabilityResult.recentRetryScheduledJobs)}</tbody>
+              </table>
+            </div>
+          </details>
+
+          <details className="publish-admin__details">
+            <summary>Recent successful publishes</summary>
+            <div className="publish-admin__table-wrap">
+              <table className="publish-admin__table publish-admin__table--compact">
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Site</th>
+                    <th>Status</th>
+                    <th>Attempts</th>
+                    <th>Source</th>
+                    <th>Worker ID</th>
+                    <th>Time</th>
+                    <th>Error code</th>
+                  </tr>
+                </thead>
+                <tbody>{renderRecentRows(observabilityResult.recentPublishedJobs)}</tbody>
+              </table>
+            </div>
+          </details>
+
+          <details className="publish-admin__details">
+            <summary>Per-site status counts (all time)</summary>
+            <div className="publish-admin__table-wrap">
+              <table className="publish-admin__table publish-admin__table--compact">
+                <thead>
+                  <tr>
+                    <th>Site</th>
+                    <th>Total</th>
+                    <th>Published</th>
+                    <th>Failed</th>
+                    <th>Retry scheduled</th>
+                    <th>Queued</th>
+                    <th>Processing</th>
+                    <th>Canceled</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {observabilityResult.summary.per_site_status_counts.length === 0 ? (
+                    <tr>
+                      <td colSpan={8}>No site rows found.</td>
+                    </tr>
+                  ) : observabilityResult.summary.per_site_status_counts.map((row) => (
+                    <tr key={row.site_id}>
+                      <td>{row.site_domain || row.site_slug}</td>
+                      <td>{row.total_jobs}</td>
+                      <td>{row.published}</td>
+                      <td>{row.failed}</td>
+                      <td>{row.retry_scheduled}</td>
+                      <td>{row.queued}</td>
+                      <td>{row.processing}</td>
+                      <td>{row.canceled}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </AdminCard>
       </section>
 
-      <section>
-        <h2>Reconciliation: Needs Manual Attention</h2>
-        <p className="publish-admin__note">
-          Showing only <code>mismatch</code> and <code>missing</code> outcomes ({reconciliationAttentionRows.length} rows).
-          Use <strong>Republish</strong> to create/reuse a queued republish job and execute through the standard runner.
-        </p>
-        <div className="publish-admin__table-wrap">
-          <table className="publish-admin__table publish-admin__table--compact">
-            <thead>
-              <tr>
-                <th>Job ID</th>
-                <th>Outcome</th>
-                <th>Reason codes</th>
-                <th>Checked at</th>
-                <th>Observed URL</th>
-                <th>Expected URL</th>
-                <th>Site output id</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reconciliationAttentionRows.length === 0 ? (
+      <section id="reconciliation" className="publish-admin__segment">
+        <AdminCard
+          className="publish-admin__segment-card"
+          title="Reconciliation"
+          description="Compare expected publish state to observed site output and route mismatches into remediation."
+        >
+          <p className="publish-admin__note">
+            Boundary: reconciliation checks only compare expected vs observed publish state. They do not publish content.
+          </p>
+
+          <section>
+            <h3 className="publish-admin__subheading">Needs manual attention</h3>
+            <p className="publish-admin__note">
+              Showing only <code>mismatch</code> and <code>missing</code> outcomes ({reconciliationAttentionRows.length} rows).
+              Use <strong>Republish</strong> to create/reuse a queued republish job and execute through the standard runner.
+            </p>
+            <div className="publish-admin__table-wrap">
+              <table className="publish-admin__table publish-admin__table--compact">
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Outcome</th>
+                    <th>Reason codes</th>
+                    <th>Checked at</th>
+                    <th>Observed URL</th>
+                    <th>Expected URL</th>
+                    <th>Site output id</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reconciliationAttentionRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8}>No mismatch/missing rows in the recent reconciliation window.</td>
+                    </tr>
+                  ) : reconciliationAttentionRows.map((row) => (
+                    <tr key={`${row.log_id}-attention`}>
+                      <td><code>{row.publish_job_id}</code></td>
+                      <td><StatusBadge status={row.outcome} label={row.outcome} /></td>
+                      <td>{row.reason_codes.length > 0 ? row.reason_codes.join(', ') : '-'}</td>
+                      <td>{formatDateTime(row.created_at)}</td>
+                      <td>
+                        {row.canonical_url ? (
+                          <a href={row.canonical_url} target="_blank" rel="noreferrer">open</a>
+                        ) : '-'}
+                      </td>
+                      <td>{row.expected_published_url ?? '-'}</td>
+                      <td>{row.site_output_id ?? '-'}</td>
+                      <td>
+                        <div className="publish-admin__row-actions">
+                          <form action={runManualRepublishMismatchedJobAction}>
+                            <input type="hidden" name="job_id" value={row.publish_job_id} />
+                            <input type="hidden" name="status" value={selectedStatus} />
+                            <input type="hidden" name="window" value={selectedWindow} />
+                            <button type="submit">Republish</button>
+                          </form>
+                          <form action={runReconcilePublishJobByIdAction}>
+                            <input type="hidden" name="job_id" value={row.publish_job_id} />
+                            <input type="hidden" name="status" value={selectedStatus} />
+                            <input type="hidden" name="window" value={selectedWindow} />
+                            <button type="submit">Reconcile again</button>
+                          </form>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="publish-admin__subheading">Recent reconciliation results</h3>
+            <div className="publish-admin__table-wrap">
+              <table className="publish-admin__table publish-admin__table--compact">
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Outcome</th>
+                    <th>Reason codes</th>
+                    <th>Checked at</th>
+                    <th>Observed URL</th>
+                    <th>Expected URL</th>
+                    <th>Site output id</th>
+                  </tr>
+                </thead>
+                <tbody>{renderReconciliationRows(reconciliationResult.rows)}</tbody>
+              </table>
+            </div>
+          </section>
+        </AdminCard>
+      </section>
+
+      <section id="recent-jobs" className="publish-admin__segment">
+        <AdminCard
+          className="publish-admin__segment-card"
+          title="Recent Jobs"
+          description="Detailed job rows remain available for deep debugging, but are intentionally lower than action and health sections."
+        >
+          <p className="publish-admin__count">
+            Showing {jobsResult.total} recent jobs{selectedStatus !== 'all' ? ` with status ${selectedStatus}` : ''}.
+          </p>
+
+          <div className="publish-admin__table-wrap">
+            <table className="publish-admin__table">
+              <thead>
                 <tr>
-                  <td colSpan={8}>No mismatch/missing rows in the recent reconciliation window.</td>
+                  <th>Job ID</th>
+                  <th>Site</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Source</th>
+                  <th>Last attempted</th>
+                  <th>Next retry</th>
+                  <th>Published URL</th>
+                  <th>Published at</th>
+                  <th>Last error code</th>
+                  <th>Last error message</th>
+                  <th>Links</th>
                 </tr>
-              ) : reconciliationAttentionRows.map((row) => (
-                <tr key={`${row.log_id}-attention`}>
-                  <td><code>{row.publish_job_id}</code></td>
-                  <td>
-                    <span className={`publish-admin__badge publish-admin__badge--${row.outcome}`}>
-                      {row.outcome}
-                    </span>
-                  </td>
-                  <td>{row.reason_codes.length > 0 ? row.reason_codes.join(', ') : '-'}</td>
-                  <td>{formatDateTime(row.created_at)}</td>
-                  <td>
-                    {row.canonical_url ? (
-                      <a href={row.canonical_url} target="_blank" rel="noreferrer">open</a>
-                    ) : '-'}
-                  </td>
-                  <td>{row.expected_published_url ?? '-'}</td>
-                  <td>{row.site_output_id ?? '-'}</td>
-                  <td>
-                    <div className="publish-admin__row-actions">
-                      <form action={runManualRepublishMismatchedJobAction}>
-                        <input type="hidden" name="job_id" value={row.publish_job_id} />
+              </thead>
+              <tbody>
+                {jobsResult.rows.map((row) => (
+                  <tr key={row.id}>
+                    <td><code>{row.id}</code></td>
+                    <td>{row.site_domain ?? row.site_slug ?? '-'}</td>
+                    <td><StatusBadge status={row.job_status} /></td>
+                    <td>{row.attempt_count} / {row.max_attempts}</td>
+                    <td title={row.execution_worker_id ?? undefined}>{row.execution_source_label}</td>
+                    <td>{formatDateTime(row.last_attempted_at)}</td>
+                    <td>{formatDateTime(row.next_retry_at)}</td>
+                    <td>
+                      {row.published_url ? (
+                        <a href={row.published_url} target="_blank" rel="noreferrer">open</a>
+                      ) : '-'}
+                    </td>
+                    <td>{formatDateTime(row.published_at)}</td>
+                    <td>{row.last_error_code ?? '-'}</td>
+                    <td title={row.last_error_message ?? undefined}>{row.last_error_message ?? '-'}</td>
+                    <td>
+                      <div className="publish-admin__links">
+                        {row.content_request_id ? (
+                          <Link href={`/admin/content-requests/${row.content_request_id}`}>request</Link>
+                        ) : null}
+                        {row.article_version_id ? (
+                          <Link href={`/admin/article-versions/${row.article_version_id}/proofread`}>proofread</Link>
+                        ) : null}
+                        {row.article_version_id ? (
+                          <Link href={`/admin/article-versions/${row.article_version_id}/preview`}>preview</Link>
+                        ) : null}
+                      </div>
+                      {row.job_status === 'failed' ? (
+                        <form action={runManualRetryFailedPublishJobAction} className="publish-admin__run-now">
+                          <input type="hidden" name="job_id" value={row.id} />
+                          <input type="hidden" name="status" value={selectedStatus} />
+                          <input type="hidden" name="window" value={selectedWindow} />
+                          <button type="submit">Retry failed</button>
+                        </form>
+                      ) : null}
+                      <form action={runPublishJobByIdAction} className="publish-admin__run-now">
+                        <input type="hidden" name="job_id" value={row.id} />
                         <input type="hidden" name="status" value={selectedStatus} />
                         <input type="hidden" name="window" value={selectedWindow} />
-                        <button type="submit">Republish</button>
+                        <button type="submit">Run now (debug)</button>
                       </form>
-                      <form action={runReconcilePublishJobByIdAction}>
-                        <input type="hidden" name="job_id" value={row.publish_job_id} />
-                        <input type="hidden" name="status" value={selectedStatus} />
-                        <input type="hidden" name="window" value={selectedWindow} />
-                        <button type="submit">Reconcile again</button>
-                      </form>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </AdminCard>
       </section>
-
-      <section>
-        <h2>Recent Failed Jobs ({observabilityResult.windowLabel})</h2>
-        <div className="publish-admin__table-wrap">
-          <table className="publish-admin__table publish-admin__table--compact">
-            <thead>
-              <tr>
-                <th>Job ID</th>
-                <th>Site</th>
-                <th>Status</th>
-                <th>Attempts</th>
-                <th>Source</th>
-                <th>Worker ID</th>
-                <th>Time</th>
-                <th>Error code</th>
-              </tr>
-            </thead>
-            <tbody>{renderRecentRows(observabilityResult.recentFailedJobs)}</tbody>
-          </table>
-        </div>
-      </section>
-
-      <section>
-        <h2>Recent Retry-Scheduled Jobs ({observabilityResult.windowLabel})</h2>
-        <div className="publish-admin__table-wrap">
-          <table className="publish-admin__table publish-admin__table--compact">
-            <thead>
-              <tr>
-                <th>Job ID</th>
-                <th>Site</th>
-                <th>Status</th>
-                <th>Attempts</th>
-                <th>Source</th>
-                <th>Worker ID</th>
-                <th>Time</th>
-                <th>Error code</th>
-              </tr>
-            </thead>
-            <tbody>{renderRecentRows(observabilityResult.recentRetryScheduledJobs)}</tbody>
-          </table>
-        </div>
-      </section>
-
-      <section>
-        <h2>Recent Successful Publishes ({observabilityResult.windowLabel})</h2>
-        <div className="publish-admin__table-wrap">
-          <table className="publish-admin__table publish-admin__table--compact">
-            <thead>
-              <tr>
-                <th>Job ID</th>
-                <th>Site</th>
-                <th>Status</th>
-                <th>Attempts</th>
-                <th>Source</th>
-                <th>Worker ID</th>
-                <th>Time</th>
-                <th>Error code</th>
-              </tr>
-            </thead>
-            <tbody>{renderRecentRows(observabilityResult.recentPublishedJobs)}</tbody>
-          </table>
-        </div>
-      </section>
-
-      <section>
-        <h2>Per-Site Status Counts (All Time)</h2>
-        <div className="publish-admin__table-wrap">
-          <table className="publish-admin__table publish-admin__table--compact">
-            <thead>
-              <tr>
-                <th>Site</th>
-                <th>Total</th>
-                <th>Published</th>
-                <th>Failed</th>
-                <th>Retry scheduled</th>
-                <th>Queued</th>
-                <th>Processing</th>
-                <th>Canceled</th>
-              </tr>
-            </thead>
-            <tbody>
-              {observabilityResult.summary.per_site_status_counts.length === 0 ? (
-                <tr>
-                  <td colSpan={8}>No site rows found.</td>
-                </tr>
-              ) : observabilityResult.summary.per_site_status_counts.map((row) => (
-                <tr key={row.site_id}>
-                  <td>{row.site_domain || row.site_slug}</td>
-                  <td>{row.total_jobs}</td>
-                  <td>{row.published}</td>
-                  <td>{row.failed}</td>
-                  <td>{row.retry_scheduled}</td>
-                  <td>{row.queued}</td>
-                  <td>{row.processing}</td>
-                  <td>{row.canceled}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <p className="publish-admin__count">
-        Showing {jobsResult.total} recent jobs{selectedStatus !== 'all' ? ` with status ${selectedStatus}` : ''}.
-      </p>
-
-      <div className="publish-admin__table-wrap">
-        <table className="publish-admin__table">
-          <thead>
-            <tr>
-              <th>Job ID</th>
-              <th>Site</th>
-              <th>Status</th>
-              <th>Attempts</th>
-              <th>Source</th>
-              <th>Last attempted</th>
-              <th>Next retry</th>
-              <th>Published URL</th>
-              <th>Published at</th>
-              <th>Last error code</th>
-              <th>Last error message</th>
-              <th>Links</th>
-            </tr>
-          </thead>
-          <tbody>
-            {jobsResult.rows.map((row) => (
-              <tr key={row.id}>
-                <td><code>{row.id}</code></td>
-                <td>{row.site_domain ?? row.site_slug ?? '-'}</td>
-                <td>{row.job_status}</td>
-                <td>{row.attempt_count} / {row.max_attempts}</td>
-                <td title={row.execution_worker_id ?? undefined}>{row.execution_source_label}</td>
-                <td>{formatDateTime(row.last_attempted_at)}</td>
-                <td>{formatDateTime(row.next_retry_at)}</td>
-                <td>
-                  {row.published_url ? (
-                    <a href={row.published_url} target="_blank" rel="noreferrer">open</a>
-                  ) : '-'}
-                </td>
-                <td>{formatDateTime(row.published_at)}</td>
-                <td>{row.last_error_code ?? '-'}</td>
-                <td title={row.last_error_message ?? undefined}>{row.last_error_message ?? '-'}</td>
-                <td>
-                  <div className="publish-admin__links">
-                    {row.content_request_id ? (
-                      <Link href={`/admin/content-requests/${row.content_request_id}`}>request</Link>
-                    ) : null}
-                    {row.article_version_id ? (
-                      <Link href={`/admin/article-versions/${row.article_version_id}/proofread`}>proofread</Link>
-                    ) : null}
-                    {row.article_version_id ? (
-                      <Link href={`/admin/article-versions/${row.article_version_id}/preview`}>preview</Link>
-                    ) : null}
-                  </div>
-                  {row.job_status === 'failed' ? (
-                    <form action={runManualRetryFailedPublishJobAction} className="publish-admin__run-now">
-                      <input type="hidden" name="job_id" value={row.id} />
-                      <input type="hidden" name="status" value={selectedStatus} />
-                      <input type="hidden" name="window" value={selectedWindow} />
-                      <button type="submit">Retry failed</button>
-                    </form>
-                  ) : null}
-                  <form action={runPublishJobByIdAction} className="publish-admin__run-now">
-                    <input type="hidden" name="job_id" value={row.id} />
-                    <input type="hidden" name="status" value={selectedStatus} />
-                    <input type="hidden" name="window" value={selectedWindow} />
-                    <button type="submit">Run now (debug)</button>
-                  </form>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
 
       <style>{`
         .publish-admin {
@@ -619,20 +706,48 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
           gap: 1rem;
         }
 
-        .publish-admin__header h1 {
-          margin: 0;
-          color: var(--shelly-color-primary, #1a1a2e);
-          font-size: 1.4rem;
+        .publish-admin__segment-nav {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+          gap: 0.55rem;
         }
 
-        .publish-admin__header p {
-          margin: 0.35rem 0 0;
-          color: #555;
-          font-size: 0.9rem;
+        .publish-admin__segment-link {
+          display: inline-flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 0.5rem;
+          text-decoration: none;
+          color: #2d3d55;
+          border: 1px solid #d4dce7;
+          border-radius: 8px;
+          background: #fff;
+          padding: 0.5rem 0.65rem;
+          font-size: 0.82rem;
+          font-weight: 600;
         }
 
-        .publish-admin__header code {
-          margin: 0 0.2rem;
+        .publish-admin__segment-link:hover {
+          background: #f6f9fd;
+          border-color: #b7c6d9;
+        }
+
+        .publish-admin__segment-count {
+          font-size: 0.73rem;
+          color: #57667f;
+          background: #eef3f9;
+          border-radius: 999px;
+          padding: 0.12rem 0.45rem;
+          white-space: nowrap;
+        }
+
+        .publish-admin__segment {
+          scroll-margin-top: 1rem;
+        }
+
+        .publish-admin__segment-card--operations {
+          border-color: #e2c28f;
+          background: #fffaf2;
         }
 
         .publish-admin__feedback {
@@ -694,7 +809,7 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
           gap: 0.5rem;
         }
 
-        .publish-admin__control-card h2 {
+        .publish-admin__control-card h3 {
           margin: 0;
           font-size: 0.95rem;
         }
@@ -728,14 +843,21 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
           cursor: pointer;
         }
 
-        .publish-admin__metrics h2,
-        .publish-admin section h2 {
+        .publish-admin__status-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.45rem;
+        }
+
+        .publish-admin__subheading {
           margin: 0;
-          font-size: 1rem;
+          font-size: 0.9rem;
+          text-transform: uppercase;
+          letter-spacing: 0.03em;
+          color: #5f6574;
         }
 
         .publish-admin__metric-grid {
-          margin-top: 0.6rem;
           display: grid;
           gap: 0.55rem;
           grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -763,9 +885,26 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
         }
 
         .publish-admin__note {
-          margin: 0.55rem 0 0;
+          margin: 0;
           color: #555;
           font-size: 0.83rem;
+        }
+
+        .publish-admin__details {
+          border: 1px solid #e2e6ed;
+          border-radius: 8px;
+          background: #fff;
+          overflow: hidden;
+        }
+
+        .publish-admin__details summary {
+          cursor: pointer;
+          user-select: none;
+          font-weight: 600;
+          font-size: 0.82rem;
+          color: #465671;
+          padding: 0.55rem 0.7rem;
+          background: #f8fafd;
         }
 
         .publish-admin__count {
@@ -812,37 +951,6 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
 
         .publish-admin__table code {
           font-size: 0.74rem;
-        }
-
-        .publish-admin__badge {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 999px;
-          padding: 0.12rem 0.5rem;
-          font-size: 0.72rem;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.02em;
-        }
-
-        .publish-admin__badge--ok {
-          background: #e8f7ed;
-          color: #126b36;
-          border: 1px solid #9dd4ad;
-        }
-
-        .publish-admin__badge--warning {
-          background: #fff6e4;
-          color: #7d4f00;
-          border: 1px solid #edce91;
-        }
-
-        .publish-admin__badge--mismatch,
-        .publish-admin__badge--missing {
-          background: #fdeceb;
-          color: #8f1f1f;
-          border: 1px solid #f2b8b8;
         }
 
         .publish-admin__links {

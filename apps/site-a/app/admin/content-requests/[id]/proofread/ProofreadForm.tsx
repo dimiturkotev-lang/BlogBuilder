@@ -38,6 +38,7 @@ import type { ProofreadVersionData } from '@/lib/admin/version-proofread'
 import { saveProofreadEdits } from '@/app/admin/actions/save-proofread'
 import type { SaveProofreadResult } from '@/app/admin/actions/save-proofread'
 import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
+import { PageActionBar } from '@/app/admin/_components/PageActionBar'
 
 // ─── Sub-component: readable draft surface ───────────────────────────────────
 
@@ -432,30 +433,18 @@ export function ProofreadForm({ data }: ProofreadFormProps) {
           </div>
         )}
 
-        <div className="pf-actions-row">
-          <button
-            type="submit"
-            className="pf-btn pf-btn--primary"
-            disabled={isPending}
-          >
-            {isPending ? 'Saving…' : 'Save editorial changes'}
-          </button>
-
-          {/*
-           * APPROVAL ACTION ATTACHMENT POINT (Phase 6 next step):
-           * Add a "Request Approval" button here that calls a
-           * `requestApproval({ versionId })` server action. It should set
-           * version_status = 'pending_approval' and log to approval_logs.
-           * Gate it: only show when version_status === 'draft' and save has been
-           * confirmed ok (saveResult?.ok === true or initial load was clean).
-           *
-           * Example:
-           *   <button type="button" className="pf-btn pf-btn--approve"
-           *     onClick={handleRequestApproval}>
-           *     Request Approval
-           *   </button>
-           */}
-        </div>
+        <PageActionBar
+          primary={(
+            <button
+              type="submit"
+              className="pf-btn pf-btn--primary"
+              disabled={isPending}
+            >
+              {isPending ? 'Saving...' : 'Save editorial changes'}
+            </button>
+          )}
+          hint="Primary action saves editorial changes. Approval and preview actions remain in the next workflow step."
+        />
 
         <div className="pf-next-steps">
           <p className="pf-next-steps__label">Coming next in Phase 6:</p>
@@ -678,12 +667,6 @@ const STYLES = `
   }
 
   /* ── Actions ─────────────────────────────────────────────────────────── */
-  .pf-actions-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
   .pf-btn {
     display: inline-flex;
     align-items: center;

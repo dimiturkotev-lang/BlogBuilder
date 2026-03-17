@@ -80,10 +80,10 @@ export function RunGpt2Button({ writerHandoffId, hasExistingDraft, contentReques
   const [result, setResult] = useState<TriggerGpt2Result | null>(null)
 
   const buttonLabel = isPending
-    ? 'Running GPT 2…'
+    ? 'Running GPT2...'
     : hasExistingDraft
-      ? 'Re-run GPT 2 — Regenerate Draft'
-      : 'Run GPT 2 — Generate Draft'
+      ? 'Re-run GPT2 - Regenerate Draft'
+      : 'Run GPT2 - Generate Draft'
 
   function handleClick() {
     setResult(null)
@@ -137,7 +137,7 @@ export function RunGpt2Button({ writerHandoffId, hasExistingDraft, contentReques
                     href={`/admin/content-requests/${contentRequestId ?? result.data.contentRequestId}/proofread`}
                     className="gpt2-trigger__proofread-link"
                   >
-                    Open Proofreading Editor →
+                    Open Proofreading Editor
                   </a>
                 )}
               </span>

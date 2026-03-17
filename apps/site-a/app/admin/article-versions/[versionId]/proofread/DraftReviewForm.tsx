@@ -39,12 +39,13 @@
  *     Keep the JSON textarea as an ops/dev escape hatch even after that.
  */
 
-import { useState, useTransition } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import { BlockRenderer } from '@shelly/rendering'
 import type { DraftReviewData } from '@/lib/admin/draft-review'
 import { saveProofreadEdits } from '@/app/admin/actions/save-proofread'
 import type { SaveProofreadResult } from '@/app/admin/actions/save-proofread'
 import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
+import { PageActionBar, PageActionLink } from '@/app/admin/_components/PageActionBar'
 
 // ─── Readable draft surface ──────────────────────────────────────────────────
 
@@ -145,19 +146,41 @@ interface DraftReviewFormProps {
   data: DraftReviewData
 }
 
+interface DraftSnapshot {
+  title: string
+  slug: string
+  excerpt: string
+  seoTitle: string
+  seoDescription: string
+  seoKeywordsRaw: string
+  versionNotes: string
+}
+
+function createDraftSnapshot(data: DraftReviewData): DraftSnapshot {
+  return {
+    title: data.title,
+    slug: data.slug,
+    excerpt: data.excerpt ?? '',
+    seoTitle: data.seoTitle ?? '',
+    seoDescription: data.seoDescription ?? '',
+    seoKeywordsRaw: data.seoKeywords?.join(', ') ?? '',
+    versionNotes: data.versionNotes ?? '',
+  }
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function DraftReviewForm({ data }: DraftReviewFormProps) {
+  const initialSnapshot = createDraftSnapshot(data)
+
   // ── Field state ────────────────────────────────────────────────────────────
-  const [title, setTitle] = useState(data.title)
-  const [slug, setSlug] = useState(data.slug)
-  const [excerpt, setExcerpt] = useState(data.excerpt ?? '')
-  const [seoTitle, setSeoTitle] = useState(data.seoTitle ?? '')
-  const [seoDescription, setSeoDescription] = useState(data.seoDescription ?? '')
-  const [seoKeywordsRaw, setSeoKeywordsRaw] = useState(
-    data.seoKeywords?.join(', ') ?? '',
-  )
-  const [versionNotes, setVersionNotes] = useState(data.versionNotes ?? '')
+  const [title, setTitle] = useState(initialSnapshot.title)
+  const [slug, setSlug] = useState(initialSnapshot.slug)
+  const [excerpt, setExcerpt] = useState(initialSnapshot.excerpt)
+  const [seoTitle, setSeoTitle] = useState(initialSnapshot.seoTitle)
+  const [seoDescription, setSeoDescription] = useState(initialSnapshot.seoDescription)
+  const [seoKeywordsRaw, setSeoKeywordsRaw] = useState(initialSnapshot.seoKeywordsRaw)
+  const [versionNotes, setVersionNotes] = useState(initialSnapshot.versionNotes)
 
   // body_structured JSON editor — starts empty (blank = no patch on save)
   const [bodyJson, setBodyJson] = useState('')
@@ -166,6 +189,38 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
   // ── Action state ───────────────────────────────────────────────────────────
   const [isPending, startTransition] = useTransition()
   const [saveResult, setSaveResult] = useState<SaveProofreadResult | null>(null)
+  const [savedSnapshot, setSavedSnapshot] = useState<DraftSnapshot>(initialSnapshot)
+
+  const isDirty = useMemo(() => {
+    const fieldsChanged = (
+      title !== savedSnapshot.title
+      || slug !== savedSnapshot.slug
+      || excerpt !== savedSnapshot.excerpt
+      || seoTitle !== savedSnapshot.seoTitle
+      || seoDescription !== savedSnapshot.seoDescription
+      || seoKeywordsRaw !== savedSnapshot.seoKeywordsRaw
+      || versionNotes !== savedSnapshot.versionNotes
+    )
+    const hasBodyPatch = showJsonEditor && bodyJson.trim().length > 0
+    return fieldsChanged || hasBodyPatch
+  }, [
+    title,
+    slug,
+    excerpt,
+    seoTitle,
+    seoDescription,
+    seoKeywordsRaw,
+    versionNotes,
+    showJsonEditor,
+    bodyJson,
+    savedSnapshot,
+  ])
+
+  const saveStateLabel = isPending
+    ? 'Saving changes...'
+    : saveResult?.ok
+      ? (isDirty ? 'Saved, with new unsaved edits' : 'Saved')
+      : (isDirty ? 'Unsaved changes' : 'No unsaved changes')
 
   // ── Submit ─────────────────────────────────────────────────────────────────
   function handleSubmit(e: React.FormEvent) {
@@ -185,6 +240,17 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         bodyStructuredJson: showJsonEditor ? bodyJson : '',
       })
       setSaveResult(result)
+      if (result.ok) {
+        setSavedSnapshot({
+          title,
+          slug,
+          excerpt,
+          seoTitle,
+          seoDescription,
+          seoKeywordsRaw,
+          versionNotes,
+        })
+      }
 
       if (typeof window !== 'undefined') {
         setTimeout(() => {
@@ -352,79 +418,9 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § E: STRUCTURED BODY JSON CONTROLS ═════════════════════════════ */}
+      {/* ══ § E: EDITORIAL NOTES ════════════════════════════════════════════ */}
       <section className="pf-section">
-        <h2 className="pf-section__heading">§ E — Structured Body JSON Controls</h2>
-        <p className="pf-section__desc">
-          Internal fallback only. The readable draft above is the primary review surface.
-        </p>
-
-        {/* Isolated JSON editor (temporary fallback — see PHASE 7 note) */}
-        <div className="pf-json-editor-zone">
-          <div className="pf-json-editor-zone__header">
-            <h3 className="pf-json-editor-zone__title">
-              Internal: Direct JSON edit
-              <span className="pf-json-editor-zone__badge">temporary fallback</span>
-            </h3>
-            {!showJsonEditor ? (
-              <button
-                type="button"
-                className="pf-btn pf-btn--ghost"
-                onClick={loadCurrentBodyIntoEditor}
-                disabled={isPending}
-              >
-                Open JSON editor
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="pf-btn pf-btn--ghost"
-                onClick={() => { setShowJsonEditor(false); setBodyJson('') }}
-                disabled={isPending}
-              >
-                Close &amp; discard JSON edits
-              </button>
-            )}
-          </div>
-
-          {showJsonEditor && (
-            <>
-              <p className="pf-json-editor-zone__warning">
-                ⚠ Editing this field will overwrite <code>body_structured</code> on save.
-                Leave blank to keep the current body unchanged.
-                Ensure valid JSON before saving — invalid values are rejected.
-              </p>
-              {/*
-               * PHASE 7 EXTENSION: Replace this textarea with a proper block-level
-               * editor when the rich editing surface is built. Keep this JSON
-               * textarea as a development/ops escape hatch even then.
-               */}
-              <textarea
-                className="pf-textarea pf-textarea--json"
-                value={bodyJson}
-                onChange={(e) => setBodyJson(e.target.value)}
-                rows={24}
-                disabled={isPending}
-                spellCheck={false}
-                aria-label="body_structured JSON editor"
-                placeholder="Paste or edit valid JSON. Leave blank to keep the current body."
-              />
-              <span className="pf-field__hint">
-                {bodyJson.trim()
-                  ? (() => {
-                      try { JSON.parse(bodyJson); return '✓ Valid JSON — will be saved.' }
-                      catch { return '✗ Invalid JSON — fix before saving.' }
-                    })()
-                  : 'Blank — body_structured will not be modified on save.'}
-              </span>
-            </>
-          )}
-        </div>
-      </section>
-
-      {/* ══ § F: EDITORIAL NOTES ════════════════════════════════════════════ */}
-      <section className="pf-section">
-        <h2 className="pf-section__heading">§ F — Editorial Notes</h2>
+        <h2 className="pf-section__heading">§ E — Editorial Notes</h2>
 
         <div className="pf-field">
           <label className="pf-label" htmlFor="drf-notes">Version Notes</label>
@@ -442,11 +438,70 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
         </div>
       </section>
 
-      {/* ══ § G: SAVE / STATUS ══════════════════════════════════════════════ */}
-      <section className="pf-section pf-section--actions">
-        <h2 className="pf-section__heading">§ G — Save &amp; Status</h2>
+      {/* ══ § F: ADVANCED FALLBACK CONTROLS ═════════════════════════════════ */}
+      <section className="pf-section">
+        <h2 className="pf-section__heading">§ F — Advanced Fallback Controls</h2>
+        <p className="pf-section__desc">Only needed when the rendered draft cannot be corrected via normal editorial fields.</p>
 
-        {/* Save feedback */}
+        <details className="pf-advanced-disclosure">
+          <summary className="pf-advanced-disclosure__toggle">Open JSON fallback editor (internal/debug)</summary>
+          <div className="pf-json-editor-zone">
+            <div className="pf-json-editor-zone__header">
+              <h3 className="pf-json-editor-zone__title">
+                Internal: Direct JSON edit
+                <span className="pf-json-editor-zone__badge">fallback</span>
+              </h3>
+              {!showJsonEditor ? (
+                <button
+                  type="button"
+                  className="pf-btn pf-btn--ghost"
+                  onClick={loadCurrentBodyIntoEditor}
+                  disabled={isPending}
+                >
+                  Load current JSON
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="pf-btn pf-btn--ghost"
+                  onClick={() => { setShowJsonEditor(false); setBodyJson('') }}
+                  disabled={isPending}
+                >
+                  Close &amp; discard JSON edits
+                </button>
+              )}
+            </div>
+
+            {showJsonEditor && (
+              <>
+                <p className="pf-json-editor-zone__warning">
+                  Editing this field will overwrite <code>body_structured</code> on save. Leave blank to keep the current body unchanged.
+                </p>
+                <textarea
+                  className="pf-textarea pf-textarea--json"
+                  value={bodyJson}
+                  onChange={(e) => setBodyJson(e.target.value)}
+                  rows={24}
+                  disabled={isPending}
+                  spellCheck={false}
+                  aria-label="body_structured JSON editor"
+                  placeholder="Paste or edit valid JSON. Leave blank to keep the current body."
+                />
+                <span className="pf-field__hint">
+                  {bodyJson.trim()
+                    ? (() => {
+                        try { JSON.parse(bodyJson); return 'Valid JSON - will be saved.' }
+                        catch { return 'Invalid JSON - fix before saving.' }
+                      })()
+                    : 'Blank - body_structured will not be modified on save.'}
+                </span>
+              </>
+            )}
+          </div>
+        </details>
+      </section>
+
+      <section className="pf-section pf-section--actions">
         {saveResult && (
           <div
             id="drf-save-status"
@@ -454,65 +509,41 @@ export function DraftReviewForm({ data }: DraftReviewFormProps) {
             role="status"
             aria-live="polite"
           >
-            {saveResult.ok
-              ? '✓ Changes saved successfully.'
-              : `✗ Save failed: ${saveResult.error}`}
+            {saveResult.ok ? 'Changes saved successfully.' : `Save failed: ${saveResult.error}`}
           </div>
         )}
 
-        <div className="pf-actions-row">
-          <button
-            type="submit"
-            className="pf-btn pf-btn--primary"
-            disabled={isPending}
-          >
-            {isPending ? 'Saving…' : 'Save editorial changes'}
-          </button>
-
-          <a
-            href={`/admin/article-versions/${data.versionId}/layout-assets`}
-            className="pf-btn pf-btn--ghost"
-          >
-            Layout &amp; Assets
-          </a>
-
-          {/*
-           * APPROVAL ACTION ATTACHMENT POINT (Phase 6 next step):
-           * Add a "Request Approval" button here that calls a
-           * `requestApproval({ versionId })` server action. Set
-           * version_status = 'pending_approval' and log to approval_logs.
-           * Gate it: show only when version_status === 'draft' and
-           * saveResult?.ok === true (or no unsaved changes remain).
-           */}
-
-          <a
-            href={`/admin/content-requests/${data.contentRequestId}`}
-            className="pf-btn pf-btn--ghost"
-          >
-            ← Back to request
-          </a>
-        </div>
-
-        {/* Next-step summary for editorial orientation */}
-        <div className="pf-next-steps">
-          <p className="pf-next-steps__label">Coming next:</p>
-          <ul className="pf-next-steps__list">
-            <li>
-              Approval — request editorial sign-off (sets version to{' '}
-              <code>pending_approval</code>)
-            </li>
-            <li>Layout and assets — assign layout plus slot image assets</li>
-            {/*
-             * PREVIEW ATTACHMENT POINT (Phase 6 / Phase 7):
-             * Add a "Preview" link here that uses `packages/rendering` to assemble
-             * a render payload from this version's body_structured + slot assignments.
-             * Do NOT duplicate rendering logic — import from packages/rendering only.
-             */}
-            <li>
-              Preview — render using the shared <code>packages/rendering</code> layer
-            </li>
-          </ul>
-        </div>
+        <PageActionBar
+          className="pf-sticky-actions"
+          primary={(
+            <button
+              type="submit"
+              className="pf-btn pf-btn--primary"
+              disabled={isPending}
+            >
+              {isPending ? 'Saving...' : 'Save editorial changes'}
+            </button>
+          )}
+          secondary={[
+            <PageActionLink
+              key="layout-assets"
+              href={`/admin/article-versions/${data.versionId}/layout-assets`}
+              label="Layout & Assets"
+              tone="secondary"
+            />,
+            <PageActionLink
+              key="back-to-request"
+              href={`/admin/content-requests/${data.contentRequestId}`}
+              label="Back to request"
+              tone="ghost"
+            />,
+          ]}
+          hint={(
+            <span className={`pf-save-indicator pf-save-indicator--${isPending ? 'saving' : isDirty ? 'dirty' : 'clean'}`}>
+              {saveStateLabel}
+            </span>
+          )}
+        />
       </section>
 
       <style>{STYLES}</style>
@@ -528,6 +559,7 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     gap: 0;
+    padding-bottom: 6.5rem;
   }
 
   /* ── Sections ────────────────────────────────────────────────────────── */
@@ -683,10 +715,29 @@ const STYLES = `
     padding-top: 1rem;
   }
 
+  .pf-advanced-disclosure {
+    border: 1px dashed #d3d7de;
+    border-radius: 8px;
+    background: #f9fafb;
+  }
+  .pf-advanced-disclosure__toggle {
+    display: block;
+    padding: 0.6rem 0.85rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #46536a;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+  }
+  .pf-advanced-disclosure__toggle::-webkit-details-marker { display: none; }
+  .pf-advanced-disclosure__toggle::before { content: '+ '; }
+  .pf-advanced-disclosure[open] .pf-advanced-disclosure__toggle::before { content: '- '; }
+
   /* ── JSON editor zone ────────────────────────────────────────────────── */
   .pf-json-editor-zone {
-    border: 1px dashed #c8c8c8;
-    border-radius: 6px;
+    border-top: 1px solid #dde2ea;
+    border-radius: 0 0 8px 8px;
     padding: 1rem;
     background: #fafaf8;
     display: flex;
@@ -725,20 +776,14 @@ const STYLES = `
   .pf-json-editor-zone__warning {
     margin: 0;
     font-size: 0.78rem;
-    color: #c62828;
-    background: #fce4ec;
+    color: #7b3f15;
+    background: #fff4ea;
     border-radius: 4px;
     padding: 0.5rem 0.75rem;
     line-height: 1.5;
   }
 
   /* ── Actions ─────────────────────────────────────────────────────────── */
-  .pf-actions-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
   .pf-btn {
     display: inline-flex;
     align-items: center;
@@ -777,27 +822,36 @@ const STYLES = `
   .pf-feedback--success { background: #e8f5e9; color: #2e7d32; }
   .pf-feedback--error   { background: #fce4ec; color: #c62828; }
 
-  /* ── Next steps hints ────────────────────────────────────────────────── */
-  .pf-next-steps {
-    padding: 0.75rem 1rem;
-    border-radius: 5px;
-    background: var(--shelly-color-surface, #f5f5f5);
+  .pf-sticky-actions {
+    position: sticky;
+    bottom: 0.75rem;
+    z-index: 10;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(2px);
     border: 1px solid var(--shelly-color-border, #e0e0e0);
+    border-radius: 10px;
+    padding: 0.9rem;
+    margin-top: 0;
   }
-  .pf-next-steps__label {
-    margin: 0 0 0.4rem;
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: #aaa;
+
+  .pf-save-indicator {
+    display: inline-flex;
+    align-items: center;
+    font-style: normal;
+    font-weight: 600;
+    font-size: 0.78rem;
   }
-  .pf-next-steps__list {
-    margin: 0;
-    padding-left: 1.2rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
+  .pf-save-indicator--saving { color: #1e5b98; }
+  .pf-save-indicator--dirty { color: #8d5a0a; }
+  .pf-save-indicator--clean { color: #2e7d32; }
+
+  @media (max-width: 760px) {
+    .pf-form { padding-bottom: 8rem; }
+    .pf-sticky-actions {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      border-radius: 8px;
+    }
   }
-  .pf-next-steps__list li { font-size: 0.8rem; color: #888; }
 `

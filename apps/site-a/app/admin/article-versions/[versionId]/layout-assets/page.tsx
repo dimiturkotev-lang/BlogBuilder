@@ -4,6 +4,7 @@ import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-s
 import { fetchLayoutAssetsEditorData } from '@/lib/admin/layout-assets'
 import { LayoutAssetsForm } from './LayoutAssetsForm'
 import { AdminPageHeader } from '../../../_components/AdminPageHeader'
+import { AdminContextSubnav } from '../../../_components/AdminContextSubnav'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,6 +59,18 @@ export default async function LayoutAssetsPage({ params }: PageProps) {
           data.currentLayoutKey
             ? { label: `Layout: ${data.currentLayoutKey}`, tone: 'success' }
             : { label: 'Layout: unassigned', tone: 'warning' },
+        ]}
+      />
+
+      <AdminContextSubnav
+        ariaLabel="Editorial workflow navigation"
+        items={[
+          { label: 'Queue', href: '/admin/content-requests', match: 'exact' },
+          { label: 'Request Overview', href: `/admin/content-requests/${data.contentRequestId}`, match: 'exact' },
+          { label: 'GPT1 Brief', href: `/admin/content-requests/${data.contentRequestId}/brief`, match: 'prefix' },
+          { label: 'GPT2 Draft', href: `/admin/article-versions/${data.versionId}/proofread`, match: 'prefix' },
+          { label: 'Layout & Assets', href: `/admin/article-versions/${data.versionId}/layout-assets`, match: 'prefix' },
+          { label: 'Preview', href: `/admin/article-versions/${data.versionId}/preview`, match: 'prefix' },
         ]}
       />
 

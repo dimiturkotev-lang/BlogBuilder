@@ -19,6 +19,7 @@ import {
   runScheduledPublishTickAction,
 } from '../../actions/run-publish-jobs'
 import { AdminPageHeader } from '../../_components/AdminPageHeader'
+import { AdminContextSubnav } from '../../_components/AdminContextSubnav'
 
 export const dynamic = 'force-dynamic'
 
@@ -112,6 +113,14 @@ export default async function PublishValidationAdminPage({ searchParams }: PageP
         ]}
       />
 
+      <AdminContextSubnav
+        ariaLabel="Publishing navigation"
+        items={[
+          { label: 'Publish Operations', href: '/admin/publish-jobs', match: 'exact' },
+          { label: 'Validation', href: '/admin/publish-jobs/validation', match: 'prefix' },
+        ]}
+      />
+
       {feedbackOutcome ? (
         <div className={`publish-validation__feedback publish-validation__feedback--${feedbackOutcome}`}>
           <p><strong>Scope:</strong> {feedbackScope || '-'}</p>
@@ -128,19 +137,21 @@ export default async function PublishValidationAdminPage({ searchParams }: PageP
         </div>
       ) : null}
 
-      <section className="publish-validation__card">
+      <section className="publish-validation__card publish-validation__card--fixture">
         <h2>Validation Fixture Helper</h2>
         <p>Pick a recent publish job once, then reuse it in the actions below.</p>
         <form method="get" action="/admin/publish-jobs/validation" className="publish-validation__row">
           <label htmlFor="selected-job-id">Recent job</label>
-          <select id="selected-job-id" name="selected_job_id" defaultValue={fixtures.selectedJobId || ''}>
-            {fixtures.recentCandidates.length === 0 ? (
-              <option value="">No recent jobs available</option>
-            ) : fixtures.recentCandidates.map((job) => (
-              <option key={job.jobId} value={job.jobId}>{buildJobDisplayLabel({ id: job.jobId, status: job.status, site: job.site, createdAt: job.createdAt })}</option>
-            ))}
-          </select>
-          <button type="submit">Use selected job</button>
+          <div className="publish-validation__row-controls">
+            <select id="selected-job-id" name="selected_job_id" defaultValue={fixtures.selectedJobId || ''}>
+              {fixtures.recentCandidates.length === 0 ? (
+                <option value="">No recent jobs available</option>
+              ) : fixtures.recentCandidates.map((job) => (
+                <option key={job.jobId} value={job.jobId}>{buildJobDisplayLabel({ id: job.jobId, status: job.status, site: job.site, createdAt: job.createdAt })}</option>
+              ))}
+            </select>
+            <button type="submit">Use selected job</button>
+          </div>
         </form>
 
         {fixtures.selectedJob ? (
@@ -331,6 +342,11 @@ export default async function PublishValidationAdminPage({ searchParams }: PageP
           font-size: 0.9rem;
         }
 
+        .publish-validation__card--fixture {
+          border-color: #d4dce7;
+          background: #fbfdff;
+        }
+
         .publish-validation__feedback--published,
         .publish-validation__feedback--ok {
           border-color: #9fd3af;
@@ -353,21 +369,40 @@ export default async function PublishValidationAdminPage({ searchParams }: PageP
 
         .publish-validation__row {
           display: grid;
-          grid-template-columns: minmax(180px, 1fr) 3fr auto;
+          grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
           gap: 0.5rem;
           align-items: center;
           margin-top: 0.5rem;
+        }
+
+        .publish-validation__row label {
+          font-weight: 600;
+          color: #2f3a4d;
+        }
+
+        .publish-validation__row-controls {
+          display: flex;
+          align-items: center;
+          gap: 0.55rem;
+          min-width: 0;
+          padding: 0.35rem;
+          border: 1px solid #d8e0eb;
+          border-radius: 8px;
+          background: #f4f8fd;
         }
 
         .publish-validation__row select,
         .publish-validation__row button {
           font: inherit;
           border-radius: 6px;
-          padding: 0.45rem 0.55rem;
+          padding: 0.5rem 0.62rem;
         }
 
         .publish-validation__row select {
           border: 1px solid #cfcfcf;
+          flex: 1 1 auto;
+          min-width: 0;
+          background: #fff;
         }
 
         .publish-validation__row button,
@@ -377,6 +412,18 @@ export default async function PublishValidationAdminPage({ searchParams }: PageP
           color: #fff;
           cursor: pointer;
           font-weight: 600;
+        }
+
+        .publish-validation__row button {
+          white-space: nowrap;
+          border-color: #3d6ea8;
+          background: #3d6ea8;
+          padding-inline: 0.85rem;
+        }
+
+        .publish-validation__row button:hover {
+          background: #2f5d92;
+          border-color: #2f5d92;
         }
 
         .publish-validation__action-grid button:disabled {
@@ -422,6 +469,11 @@ export default async function PublishValidationAdminPage({ searchParams }: PageP
         @media (max-width: 760px) {
           .publish-validation__row {
             grid-template-columns: 1fr;
+          }
+
+          .publish-validation__row-controls {
+            flex-direction: column;
+            align-items: stretch;
           }
         }
       `}</style>

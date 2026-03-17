@@ -16,6 +16,7 @@
  */
 
 import Link from 'next/link'
+import { AdminMainNav } from './_components/AdminMainNav'
 import { SignOutButton } from './_components/SignOutButton'
 
 interface AdminLayoutProps {
@@ -32,28 +33,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             Admin Panel
           </Link>
         </div>
-        <ul className="admin-nav__links">
-          <li>
-            <Link href="/admin/content-requests" className="admin-nav__link">
-              Content Requests
-            </Link>
-          </li>
-          <li>
-            <Link href="/admin/assets" className="admin-nav__link">
-              Asset Library
-            </Link>
-          </li>
-          <li>
-            <Link href="/admin/publish-jobs" className="admin-nav__link">
-              Publish Jobs
-            </Link>
-          </li>
-          <li>
-            <Link href="/admin/publish-jobs/validation" className="admin-nav__link">
-              Publish Validation
-            </Link>
-          </li>
-        </ul>
+        <AdminMainNav />
 
         {/* Sign-out — client component; clears session cookie and redirects to /admin/sign-in */}
         <SignOutButton />
@@ -93,28 +73,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
           font-weight: 700;
           font-size: 1rem;
           letter-spacing: 0.02em;
-        }
-
-        .admin-nav__links {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-          display: flex;
-          gap: 1rem;
-        }
-
-        .admin-nav__link {
-          color: rgba(255, 255, 255, 0.85);
-          text-decoration: none;
-          font-size: 0.875rem;
-          padding: 0.25rem 0.5rem;
-          border-radius: 4px;
-          transition: background 0.15s;
-        }
-
-        .admin-nav__link:hover {
-          background: rgba(255, 255, 255, 0.12);
-          color: #fff;
         }
 
         .admin-content {

@@ -31,6 +31,7 @@ import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-s
 import { fetchContentRequestQueue } from '@/lib/admin/queue'
 import type { QueueRow } from '@/lib/admin/queue'
 import { RunGpt1Button } from './_components/RunGpt1Button'
+import { AdminContextSubnav } from '../_components/AdminContextSubnav'
 
 // ─── Formatting helpers ───────────────────────────────────────────────────────
 
@@ -114,6 +115,14 @@ export default async function ContentRequestQueuePage() {
           + New Writing Request
         </Link>
       </div>
+
+      <AdminContextSubnav
+        ariaLabel="Content requests navigation"
+        items={[
+          { label: 'Queue', href: '/admin/content-requests', match: 'exact' },
+          { label: 'New Request', href: '/admin/content-requests/new', match: 'prefix' },
+        ]}
+      />
 
       {rows.length === 0 ? (
         <div className="admin-queue-empty">

@@ -79,27 +79,35 @@ export function AssetCleanupControls(props: AssetCleanupControlsProps) {
         <span>I understand cleanup changes asset availability and can affect editorial workflows.</span>
       </label>
 
-      <div className="ac-actions">
-        <button
-          type="button"
-          className="ac-btn ac-btn--archive"
-          disabled={!confirmed || isPending}
-          onClick={() => runAction('archive')}
-        >
-          {isPending ? 'Working...' : 'Archive asset'}
-        </button>
+      <div className="ac-split-actions">
+        <div className="ac-action-block ac-action-block--archive">
+          <p className="ac-action-title">Archive</p>
+          <p className="ac-action-hint">Hides this asset from future selection without removing storage.</p>
+          <button
+            type="button"
+            className="ac-btn ac-btn--archive"
+            disabled={!confirmed || isPending}
+            onClick={() => runAction('archive')}
+          >
+            {isPending ? 'Working...' : 'Archive asset'}
+          </button>
+        </div>
 
-        <button
-          type="button"
-          className="ac-btn ac-btn--delete"
-          disabled={!confirmed || isPending || !canDelete}
-          onClick={() => runAction('delete')}
-        >
-          {isPending ? 'Working...' : 'Delete unused asset'}
-        </button>
-
-        <Link href="/admin/assets" className="ac-btn ac-btn--ghost">Back to Asset Library</Link>
+        <div className="ac-action-block ac-action-block--delete">
+          <p className="ac-action-title">Delete permanently</p>
+          <p className="ac-action-hint">Only allowed for unused assets. Removes storage file and database record.</p>
+          <button
+            type="button"
+            className="ac-btn ac-btn--delete"
+            disabled={!confirmed || isPending || !canDelete}
+            onClick={() => runAction('delete')}
+          >
+            {isPending ? 'Working...' : 'Delete unused asset'}
+          </button>
+        </div>
       </div>
+
+      <Link href="/admin/assets" className="ac-btn ac-btn--ghost">Back to Asset Library</Link>
 
       {result ? (
         <p className={`ac-feedback ${result.ok ? 'ac-feedback--ok' : 'ac-feedback--error'}`} role="status" aria-live="polite">
@@ -111,10 +119,6 @@ export function AssetCleanupControls(props: AssetCleanupControlsProps) {
 
       <style>{`
         .ac-panel {
-          border: 1px solid var(--shelly-color-border, #e0e0e0);
-          border-radius: 8px;
-          background: #fff;
-          padding: 1rem;
           display: flex;
           flex-direction: column;
           gap: 0.65rem;
@@ -165,10 +169,43 @@ export function AssetCleanupControls(props: AssetCleanupControlsProps) {
           margin-top: 0.08rem;
         }
 
-        .ac-actions {
-          display: flex;
-          flex-wrap: wrap;
+        .ac-split-actions {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
           gap: 0.55rem;
+        }
+
+        .ac-action-block {
+          border: 1px solid #dfdfdf;
+          border-radius: 8px;
+          padding: 0.6rem;
+          display: flex;
+          flex-direction: column;
+          gap: 0.45rem;
+          background: #fff;
+        }
+
+        .ac-action-block--archive {
+          border-color: #e2d0a2;
+          background: #fff9ef;
+        }
+
+        .ac-action-block--delete {
+          border-color: #e6bfc5;
+          background: #fff6f7;
+        }
+
+        .ac-action-title {
+          margin: 0;
+          font-size: 0.82rem;
+          font-weight: 700;
+          color: #2b3748;
+        }
+
+        .ac-action-hint {
+          margin: 0;
+          font-size: 0.78rem;
+          color: #5f6c80;
         }
 
         .ac-btn {
@@ -201,6 +238,7 @@ export function AssetCleanupControls(props: AssetCleanupControlsProps) {
           border-color: #d2d2d2;
           background: #fff;
           color: #333;
+          width: fit-content;
         }
 
         .ac-btn:disabled {
@@ -232,6 +270,12 @@ export function AssetCleanupControls(props: AssetCleanupControlsProps) {
           border-color: #e5b4b4;
           background: #fff7f7;
           color: #8f2323;
+        }
+
+        @media (max-width: 860px) {
+          .ac-split-actions {
+            grid-template-columns: 1fr;
+          }
         }
       `}</style>
     </section>

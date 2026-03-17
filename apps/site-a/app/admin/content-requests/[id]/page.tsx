@@ -14,6 +14,15 @@
  *   В§ 4  GPT 2 вЂ” Article Draft        (compact card в†’ /article-versions/[vid]/proofread)
  *   В§ 6  Approval & Editorial History в†ђ TODO: later Phase 6 step
  *
+ * WORKFLOW HUB POLISH NOTES (March 2026):
+ *   - Top-of-page now prioritizes a workflow dashboard card with stage snapshots
+ *     and one clear primary CTA for the current bottleneck.
+ *   - Primary controls (GPT1 + GPT2 cards) sit above contextual/supporting data.
+ *   - Request context and target metadata remain available, but shifted lower and
+ *     toned down to reduce cognitive load during daily orchestration.
+ *   - Reuse this pattern on future hub pages: identity/progress first, workflow
+ *     actions second, supporting/reference information last.
+ *
  * LAYOUT ASSIGNMENT ATTACHMENT POINT (Phase 7):
  *   Each target site card in В§ 2 will gain an "Assign Layout" action linking to
  *   /admin/content-requests/[id]/layout?target=[target_id] when that page is
@@ -28,6 +37,7 @@
 
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
+import type { ReactElement, ReactNode } from 'react'
 import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-session'
 import { fetchRequestDetail } from '@/lib/admin/request-detail'
 import type {
@@ -45,6 +55,10 @@ import {
   type EditorialWorkflowStep,
 } from '../../_components/EditorialWorkflowHeader'
 import { AdminPageHeader, type AdminPageHeaderAction } from '../../_components/AdminPageHeader'
+import { StatusBadge } from '../../_components/StatusBadge'
+import { AdminCard } from '../../_components/AdminCard'
+import { PageActionBar, PageActionLink } from '../../_components/PageActionBar'
+import { AdminContextSubnav } from '../../_components/AdminContextSubnav'
 
 // в”Ђв”Ђв”Ђ Route config в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -181,6 +195,89 @@ function getNextAction(detail: ContentRequestDetail): EditorialWorkflowNextActio
   }
 }
 
+interface WorkflowSnapshot {
+  key: string
+  title: string
+  status: string
+  summary: string
+}
+
+function getWorkflowSnapshots(detail: ContentRequestDetail): WorkflowSnapshot[] {
+  const gpt1 = !detail.brief
+    ? { status: 'pending', summary: 'Not started. Run GPT1 to generate the brief.' }
+    : detail.brief.brief_status === 'ready' && detail.handoff
+      ? { status: 'ready', summary: `Ready with handoff (${detail.handoff.handoff_status}).` }
+      : { status: detail.brief.brief_status, summary: detail.handoff ? `Handoff: ${detail.handoff.handoff_status}.` : 'Brief exists, handoff missing.' }
+
+  const gpt2 = !detail.handoff
+    ? { status: 'pending', summary: 'Waiting for GPT1 handoff.' }
+    : !detail.draft
+      ? { status: 'pending', summary: 'Ready to run GPT2 draft generation.' }
+      : { status: detail.draft.draft_status, summary: detail.latestVersion ? `Version ${detail.latestVersion.version_number} is available.` : 'Draft exists, version pending.' }
+
+  const layoutAssets = !detail.latestVersion
+    ? { status: 'pending', summary: 'Available after GPT2 creates a version.' }
+    : {
+        status: detail.latestVersion.version_status,
+        summary: `${detail.latestVersion.body_block_count ?? 0} block${detail.latestVersion.body_block_count === 1 ? '' : 's'}${detail.latestVersion.has_featured_image_plan ? ' with featured image plan' : ''}.`,
+      }
+
+  const publish = !detail.latestVersion
+    ? { status: 'pending', summary: 'Preview, approval, and publish are not started.' }
+    : detail.latestVersion.publish_job_status === 'completed'
+      ? { status: 'completed', summary: 'Publish completed successfully.' }
+      : detail.latestVersion.publish_job_status
+        ? { status: detail.latestVersion.publish_job_status, summary: `Publish job is ${detail.latestVersion.publish_job_status}.` }
+        : detail.latestVersion.final_approval_status
+          ? { status: detail.latestVersion.final_approval_status, summary: `Final approval is ${detail.latestVersion.final_approval_status}.` }
+          : { status: 'pending', summary: 'Preview and approval are pending.' }
+
+  return [
+    { key: 'gpt1', title: 'GPT1 Brief', status: gpt1.status, summary: gpt1.summary },
+    { key: 'gpt2', title: 'GPT2 Draft', status: gpt2.status, summary: gpt2.summary },
+    { key: 'layout', title: 'Layout and Assets', status: layoutAssets.status, summary: layoutAssets.summary },
+    { key: 'publish', title: 'Preview, Approval, Publish', status: publish.status, summary: publish.summary },
+  ]
+}
+
+function getDashboardPrimaryAction(detail: ContentRequestDetail, nextAction: EditorialWorkflowNextAction): ReactNode {
+  if ('href' in nextAction) {
+    return <PageActionLink href={nextAction.href} label={nextAction.label} tone="primary" />
+  }
+
+  if (!detail.brief) {
+    return <RunGpt1Button contentRequestId={detail.id} pipelineStage="no_brief" />
+  }
+
+  if (detail.handoff && !detail.draft) {
+    return (
+      <RunGpt2Button
+        writerHandoffId={detail.handoff.id}
+        hasExistingDraft={false}
+        contentRequestId={detail.id}
+      />
+    )
+  }
+
+  return (
+    <span className="detail-next-target" title={nextAction.actionTarget}>
+      {nextAction.label}: {nextAction.actionTarget}
+    </span>
+  )
+}
+
+function WorkflowSnapshotCard({ title, status, summary }: WorkflowSnapshot) {
+  return (
+    <article className="detail-snapshot-card">
+      <header className="detail-snapshot-card__header">
+        <h3 className="detail-snapshot-card__title">{title}</h3>
+        <StatusBadge status={status} />
+      </header>
+      <p className="detail-snapshot-card__summary">{summary}</p>
+    </article>
+  )
+}
+
 // в”Ђв”Ђв”Ђ Page в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
 interface PageProps {
@@ -216,9 +313,56 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
   const currentWorkflowStep = getCurrentStep(detail)
   const completionByStep = getCompletionByStep(detail)
   const nextAction = getNextAction(detail)
+  const workflowSnapshots = getWorkflowSnapshots(detail)
+  const workflowNavItems = [
+    { label: 'Queue', href: '/admin/content-requests', match: 'exact' as const },
+    { label: 'Request Overview', href: `/admin/content-requests/${detail.id}`, match: 'exact' as const },
+    { label: 'GPT1 Brief', href: `/admin/content-requests/${detail.id}/brief`, match: 'prefix' as const },
+  ]
+
+  if (detail.latestVersion) {
+    workflowNavItems.push(
+      {
+        label: 'GPT2 Draft',
+        href: `/admin/article-versions/${detail.latestVersion.id}/proofread`,
+        match: 'prefix' as const,
+      },
+      {
+        label: 'Layout & Assets',
+        href: `/admin/article-versions/${detail.latestVersion.id}/layout-assets`,
+        match: 'prefix' as const,
+      },
+      {
+        label: 'Preview',
+        href: `/admin/article-versions/${detail.latestVersion.id}/preview`,
+        match: 'prefix' as const,
+      },
+    )
+  }
+
   const primaryHeaderAction: AdminPageHeaderAction = 'href' in nextAction
     ? { label: nextAction.label, href: nextAction.href }
     : { label: nextAction.label, actionTarget: nextAction.actionTarget, tone: 'ghost' }
+
+  const hubSecondaryActions: ReactElement[] = [
+    <PageActionLink key="queue" href="/admin/content-requests" label="Back to queue" tone="ghost" />,
+    <PageActionLink key="brief" href={`/admin/content-requests/${detail.id}/brief`} label="Open GPT1 brief" />,
+  ]
+  if (detail.latestVersion) {
+    hubSecondaryActions.push(
+      <PageActionLink
+        key="proofread"
+        href={`/admin/article-versions/${detail.latestVersion.id}/proofread`}
+        label="Open GPT2 draft"
+      />,
+      <PageActionLink
+        key="layout"
+        href={`/admin/article-versions/${detail.latestVersion.id}/layout-assets`}
+        label="Layout and assets"
+        tone="ghost"
+      />,
+    )
+  }
 
   return (
     <>
@@ -239,6 +383,11 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
         ]}
       />
 
+      <AdminContextSubnav
+        ariaLabel="Editorial workflow navigation"
+        items={workflowNavItems}
+      />
+
       <EditorialWorkflowHeader
         currentStep={currentWorkflowStep}
         completionByStep={completionByStep}
@@ -254,97 +403,104 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
         ]}
       />
 
-      {/* в•ђв•ђ В§ 1: REQUEST DETAILS в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ */}
-      <section className="detail-section">
-        <h2 className="detail-section__heading">Request Details</h2>
-        <dl className="detail-dl">
-          <div className="detail-dl__row">
-            <dt>Topic</dt>
-            <dd>{detail.topic}</dd>
-          </div>
-          {detail.content_goal && (
-            <div className="detail-dl__row">
-              <dt>Content Goal</dt>
-              <dd>{detail.content_goal}</dd>
-            </div>
-          )}
-          {detail.notes && (
-            <div className="detail-dl__row">
-              <dt>Notes</dt>
-              <dd className="detail-dl__notes">{detail.notes}</dd>
-            </div>
-          )}
-          <div className="detail-dl__row">
-            <dt>Request ID</dt>
-            <dd><code className="detail-code">{detail.id}</code></dd>
-          </div>
-        </dl>
-      </section>
-
-      {/* в•ђв•ђ В§ 2: TARGET SITES в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ */}
-      <section className="detail-section">
-        <h2 className="detail-section__heading">Target Sites</h2>
-        {detail.targets.length === 0 ? (
-          <p className="detail-empty">No target sites assigned yet.</p>
-        ) : (
-          <div className="detail-targets">
-            {detail.targets.map((t) => (
-              <div key={t.id} className="detail-target-card">
-                <span className="detail-target-card__name">
-                  {t.site_name ?? t.site_slug ?? t.site_id}
-                </span>
-                {t.target_locale && (
-                  <span className="detail-target-card__locale">{t.target_locale}</span>
-                )}
-                <span className={`detail-badge detail-badge--target-${t.target_status}`}>
-                  {t.target_status.replace('_', ' ')}
-                </span>
-              </div>
+      <div className="detail-stack">
+        <AdminCard
+          title="Workflow Hub"
+          description="Use this dashboard to assess pipeline state and move the request forward."
+        >
+          <div className="detail-snapshot-grid">
+            {workflowSnapshots.map((snapshot) => (
+              <WorkflowSnapshotCard
+                key={snapshot.key}
+                title={snapshot.title}
+                status={snapshot.status}
+                summary={snapshot.summary}
+              />
             ))}
           </div>
-        )}
-      </section>
+          <PageActionBar
+            className="detail-hub-actions"
+            primary={getDashboardPrimaryAction(detail, nextAction)}
+            secondary={hubSecondaryActions}
+            hint="Primary action reflects the current workflow bottleneck. Use supporting links for quick navigation to adjacent stages."
+          />
+        </AdminCard>
 
-      {/* в•ђв•ђ В§ 3: GPT 1 вЂ” RESEARCH & BRIEF в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
-          Compact status card. Full brief text, sources, claims, and handoff
-          details are shown on the dedicated review page at /[id]/brief. */}
-      <section className="detail-section">
-        <h2 className="detail-section__heading">GPT 1 вЂ” Research &amp; Brief</h2>
-        <Gpt1Card
-          brief={detail.brief}
-          handoff={detail.handoff}
-          contentRequestId={detail.id}
-        />
-      </section>
+        <div className="detail-main-grid">
+          <AdminCard title="GPT 1 - Research and Brief" className="detail-main-grid__card">
+            <Gpt1Card
+              brief={detail.brief}
+              handoff={detail.handoff}
+              contentRequestId={detail.id}
+            />
+          </AdminCard>
 
-      {/* в•ђв•ђ В§ 4: GPT 2 вЂ” ARTICLE DRAFT в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
-          Compact status card. Full draft content, SEO fields, body structure,
-          and version diff are shown on the dedicated review page at
-          /admin/article-versions/[versionId]/proofread.
+          <AdminCard title="GPT2 - Article Draft" className="detail-main-grid__card">
+            <Gpt2Card
+              handoff={detail.handoff}
+              draft={detail.draft}
+              latestVersion={detail.latestVersion}
+              contentRequestId={detail.id}
+            />
+          </AdminCard>
+        </div>
 
-          ASSET / IMAGE SLOT ATTACHMENT POINT:
-          The featured_image_plan field and image slot assignments are reviewed
-          and edited on the GPT 2 review page (В§C panel). The card here shows
-          only whether a featured_image_plan is present as a quick signal. */}
-      <section className="detail-section">
-        <h2 className="detail-section__heading">GPT 2 вЂ” Article Draft</h2>
-        <Gpt2Card
-          handoff={detail.handoff}
-          draft={detail.draft}
-          latestVersion={detail.latestVersion}
-          contentRequestId={detail.id}
-        />
-      </section>
+        <div className="detail-support-grid">
+          <AdminCard
+            title="Request Context"
+            tone="subtle"
+            description="Identity and editorial framing for this request."
+          >
+            <dl className="detail-dl">
+              <div className="detail-dl__row">
+                <dt>Topic</dt>
+                <dd>{detail.topic}</dd>
+              </div>
+              {detail.content_goal && (
+                <div className="detail-dl__row">
+                  <dt>Content Goal</dt>
+                  <dd>{detail.content_goal}</dd>
+                </div>
+              )}
+              {detail.notes && (
+                <div className="detail-dl__row">
+                  <dt>Notes</dt>
+                  <dd className="detail-dl__notes">{detail.notes}</dd>
+                </div>
+              )}
+              <div className="detail-dl__row">
+                <dt>Request ID</dt>
+                <dd><code className="detail-code">{detail.id}</code></dd>
+              </div>
+            </dl>
+          </AdminCard>
 
-      {/* в•ђв•ђ В§ 6: APPROVAL & EDITORIAL HISTORY (placeholder) в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
-          Phase 6: wire up approval_logs and editorial action functions here.
-          Sits below the draft summary so editors can act after reviewing. */}
-      <section className="detail-section detail-section--placeholder">
-        <h2 className="detail-section__heading">Approval &amp; Editorial History</h2>
-        <p className="detail-empty">Approval workflow coming in a later Phase 6 step.</p>
-      </section>
+          <AdminCard
+            title="Target Sites"
+            tone="subtle"
+            description="Site and locale targeting used for downstream publish routing."
+          >
+            {detail.targets.length === 0 ? (
+              <p className="detail-empty">No target sites assigned yet.</p>
+            ) : (
+              <div className="detail-targets">
+                {detail.targets.map((target) => (
+                  <div key={target.id} className="detail-target-card">
+                    <span className="detail-target-card__name">
+                      {target.site_name ?? target.site_slug ?? target.site_id}
+                    </span>
+                    {target.target_locale && (
+                      <span className="detail-target-card__locale">{target.target_locale}</span>
+                    )}
+                    <StatusBadge status={target.target_status} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </AdminCard>
+        </div>
+      </div>
 
-      {/* в•ђв•ђ Scoped styles в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ */}
       <style>{STYLES}</style>
     </>
   )
@@ -372,9 +528,9 @@ function Gpt1Card({
         <p className="detail-empty">
           GPT 1 has not been run for this request yet. Use the button below to start.
         </p>
-        <div className="detail-action-row">
-          <RunGpt1Button contentRequestId={contentRequestId} pipelineStage="no_brief" />
-        </div>
+        <PageActionBar
+          primary={<RunGpt1Button contentRequestId={contentRequestId} pipelineStage="no_brief" />}
+        />
       </>
     )
   }
@@ -387,9 +543,7 @@ function Gpt1Card({
       <div className="wf-stat-row">
         <div className="wf-stat">
           <span className="wf-stat__label">Status</span>
-          <span className={`detail-badge detail-badge--brief-${brief.brief_status}`}>
-            {brief.brief_status}
-          </span>
+          <StatusBadge status={brief.brief_status} />
         </div>
         <div className="wf-stat">
           <span className="wf-stat__label">Generated</span>
@@ -406,9 +560,7 @@ function Gpt1Card({
         {handoff && (
           <div className="wf-stat">
             <span className="wf-stat__label">Handoff</span>
-            <span className={`detail-badge detail-badge--brief-${handoff.handoff_status}`}>
-              {handoff.handoff_status}
-            </span>
+            <StatusBadge status={handoff.handoff_status} />
           </div>
         )}
       </div>
@@ -417,36 +569,26 @@ function Gpt1Card({
       {brief.claim_counts.length > 0 && (
         <div className="wf-pills">
           {brief.claim_counts.map((c) => (
-            <span
+            <StatusBadge
               key={c.verification_status}
-              className={`detail-badge detail-badge--claim-${c.verification_status}`}
-            >
-              {VERIFICATION_LABELS[c.verification_status] ?? c.verification_status}: {c.count}
-            </span>
+              status={c.verification_status}
+              label={`${VERIFICATION_LABELS[c.verification_status] ?? c.verification_status}: ${c.count}`}
+            />
           ))}
         </div>
       )}
 
-      {/* Actions */}
-      <div className="detail-action-row">
-        {/* Primary: open the dedicated GPT 1 review/edit page */}
-        <Link
-          href={`/admin/content-requests/${contentRequestId}/brief`}
-          className="detail-proofread-link"
-        >
-          Review GPT 1 brief
-        </Link>
-
-        {/* Secondary: re-run GPT 1 */}
-        <RunGpt1Button
-          contentRequestId={contentRequestId}
-          pipelineStage={brief.brief_status === 'ready' ? 'brief_ready' : 'brief_draft'}
-        />
-
-        <p className="detail-action-row__hint">
-          Re-running will overwrite the existing brief, sources, claims, and handoff.
-        </p>
-      </div>
+      <PageActionBar
+        primary={<PageActionLink href={`/admin/content-requests/${contentRequestId}/brief`} label="Review GPT1 brief" tone="primary" />}
+        secondary={[
+          <RunGpt1Button
+            key="rerun-gpt1"
+            contentRequestId={contentRequestId}
+            pipelineStage={brief.brief_status === 'ready' ? 'brief_ready' : 'brief_draft'}
+          />,
+        ]}
+        hint="Re-running will overwrite the existing brief, sources, claims, and handoff."
+      />
     </>
   )
 }
@@ -477,8 +619,8 @@ function Gpt2Card({
   if (!handoff) {
     return (
       <p className="detail-empty">
-        GPT 1 must produce a writer handoff before GPT 2 can be triggered.
-        Complete the <strong>GPT 1 вЂ” Research &amp; Brief</strong> step above first.
+        GPT1 must produce a writer handoff before GPT2 can be triggered.
+        Complete the <strong>GPT 1 - Research and Brief</strong> step above first.
       </p>
     )
   }
@@ -490,9 +632,7 @@ function Gpt2Card({
         <div className="wf-stat-row">
           <div className="wf-stat">
             <span className="wf-stat__label">Handoff</span>
-            <span className={`detail-badge detail-badge--brief-${handoff.handoff_status}`}>
-              {handoff.handoff_status}
-            </span>
+            <StatusBadge status={handoff.handoff_status} />
           </div>
           <div className="wf-stat">
             <span className="wf-stat__label">Handoff date</span>
@@ -500,15 +640,17 @@ function Gpt2Card({
           </div>
         </div>
         <p className="detail-empty" style={{ marginTop: '0.75rem' }}>
-          GPT 2 has not been run yet for this request.
+          GPT2 has not been run yet for this request.
         </p>
-        <div className="detail-action-row">
-          <RunGpt2Button
-            writerHandoffId={handoff.id}
-            hasExistingDraft={false}
-            contentRequestId={contentRequestId}
-          />
-        </div>
+        <PageActionBar
+          primary={(
+            <RunGpt2Button
+              writerHandoffId={handoff.id}
+              hasExistingDraft={false}
+              contentRequestId={contentRequestId}
+            />
+          )}
+        />
       </>
     )
   }
@@ -520,6 +662,29 @@ function Gpt2Card({
 
   const blockCount = latestVersion?.body_block_count ?? draft.body_block_count
   const hasImagePlan = latestVersion?.has_featured_image_plan ?? draft.has_featured_image_plan
+  const secondaryActions = [
+    latestVersion ? (
+      <PageActionLink
+        key="layout"
+        href={`/admin/article-versions/${latestVersion.id}/layout-assets`}
+        label="Layout & Assets"
+      />
+    ) : null,
+    latestVersion ? (
+      <PageActionLink
+        key="preview"
+        href={`/admin/article-versions/${latestVersion.id}/preview`}
+        label="Preview"
+        tone="ghost"
+      />
+    ) : null,
+    <RunGpt2Button
+      key="rerun"
+      writerHandoffId={handoff.id}
+      hasExistingDraft={true}
+      contentRequestId={contentRequestId}
+    />,
+  ].filter((item): item is ReactElement => Boolean(item))
 
   return (
     <>
@@ -527,32 +692,27 @@ function Gpt2Card({
       <div className="wf-stat-row">
         <div className="wf-stat">
           <span className="wf-stat__label">Draft status</span>
-          <span className={`detail-badge detail-badge--draft-${draft.draft_status}`}>
-            {draft.draft_status.replace('_', ' ')}
-          </span>
+          <StatusBadge status={draft.draft_status} />
         </div>
         {latestVersion && (
           <div className="wf-stat">
             <span className="wf-stat__label">Version</span>
-            <span className={`detail-badge detail-badge--version-${latestVersion.version_status}`}>
-              v{latestVersion.version_number} В· {latestVersion.version_status}
-            </span>
+            <StatusBadge
+              status={latestVersion.version_status}
+              label={`v${latestVersion.version_number} - ${latestVersion.version_status}`}
+            />
           </div>
         )}
         {latestVersion?.final_approval_status && (
           <div className="wf-stat">
             <span className="wf-stat__label">Final approval</span>
-            <span className={`detail-badge detail-badge--approval-${latestVersion.final_approval_status}`}>
-              {latestVersion.final_approval_status.replace('_', ' ')}
-            </span>
+            <StatusBadge status={latestVersion.final_approval_status} />
           </div>
         )}
         {latestVersion?.publish_job_status && (
           <div className="wf-stat">
             <span className="wf-stat__label">Publish queue</span>
-            <span className={`detail-badge detail-badge--publish-${latestVersion.publish_job_status}`}>
-              {latestVersion.publish_job_status}
-            </span>
+            <StatusBadge status={latestVersion.publish_job_status} />
           </div>
         )}
         <div className="wf-stat">
@@ -561,9 +721,7 @@ function Gpt2Card({
         </div>
         <div className="wf-stat">
           <span className="wf-stat__label">Handoff</span>
-          <span className={`detail-badge detail-badge--brief-${handoff.handoff_status}`}>
-            {handoff.handoff_status}
-          </span>
+          <StatusBadge status={handoff.handoff_status} />
         </div>
       </div>
 
@@ -577,7 +735,7 @@ function Gpt2Card({
           <span className="wf-pill wf-pill--unknown">Body structure: unrecognised</span>
         )}
         {hasImagePlan && (
-          <span className="wf-pill wf-pill--image">Featured image plan вњ“</span>
+          <span className="wf-pill wf-pill--image">Featured image plan</span>
         )}
         {draft.updated_at !== draft.created_at && (
           <span className="wf-pill wf-pill--muted">
@@ -591,43 +749,11 @@ function Gpt2Card({
         )}
       </div>
 
-      {/* Primary action: open the GPT 2 review page */}
-      <div className="detail-action-row">
-        <Link href={reviewHref} className="detail-proofread-link">
-          Review draft в†’
-        </Link>
-        {latestVersion && (
-          <Link
-            href={`/admin/article-versions/${latestVersion.id}/layout-assets`}
-            className="detail-action-btn"
-          >
-            Layout &amp; Assets
-          </Link>
-        )}
-        {latestVersion && (
-          <Link
-            href={`/admin/article-versions/${latestVersion.id}/preview`}
-            className="detail-action-btn"
-          >
-            Preview
-          </Link>
-        )}
-        <p className="detail-action-row__hint">
-          Review draft content, then assign layout and slot assets before preview approval and queueing.
-        </p>
-      </div>
-
-      {/* Secondary action: re-run GPT 2 */}
-      <div className="detail-action-row">
-        <RunGpt2Button
-          writerHandoffId={handoff.id}
-          hasExistingDraft={true}
-          contentRequestId={contentRequestId}
-        />
-        <p className="detail-action-row__hint">
-          Re-running creates a new draft version. The previous draft row is preserved.
-        </p>
-      </div>
+      <PageActionBar
+        primary={<PageActionLink href={reviewHref} label="Review draft" tone="primary" />}
+        secondary={secondaryActions}
+        hint="Review draft content, then assign layout/slot assets before preview approval and queueing. Re-running creates a new draft version."
+      />
     </>
   )
 }
@@ -640,7 +766,7 @@ function AdminError({ title, message }: { title: string; message: string }) {
       <h2>{title}</h2>
       <p>{message}</p>
       <Link href="/admin/content-requests" className="admin-screen-error__back">
-        в†ђ Back to queue
+        Back to queue
       </Link>
     </div>
   )
@@ -649,82 +775,71 @@ function AdminError({ title, message }: { title: string; message: string }) {
 // в”Ђв”Ђв”Ђ Styles в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
 const STYLES = `
-  /* в”Ђв”Ђ Breadcrumb в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  .detail-breadcrumb { margin-bottom: 1rem; }
-  .detail-breadcrumb__link {
-    font-size: 0.85rem;
-    color: var(--shelly-color-accent, #0066cc);
-    text-decoration: none;
-  }
-  .detail-breadcrumb__link:hover { text-decoration: underline; }
-
-  /* в”Ђв”Ђ Page header в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  .detail-header {
-    margin-bottom: 1.75rem;
-    padding-bottom: 1rem;
-    border-bottom: 2px solid var(--shelly-color-border, #e0e0e0);
-  }
-  .detail-header__main {
+  .detail-stack {
     display: flex;
-    align-items: flex-start;
+    flex-direction: column;
     gap: 1rem;
-    flex-wrap: wrap;
-    margin-bottom: 0.4rem;
   }
-  .detail-title {
-    margin: 0;
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--shelly-color-primary, #1a1a2e);
-    flex: 1 1 auto;
+
+  .detail-snapshot-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
   }
-  .detail-header__badges {
+  .detail-snapshot-card {
+    border: 1px solid #e2e7ef;
+    border-radius: 8px;
+    background: #fafcfe;
+    padding: 0.65rem 0.75rem;
     display: flex;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-    align-items: center;
-    padding-top: 0.3rem;
+    flex-direction: column;
+    gap: 0.45rem;
   }
-  .detail-header__meta {
+  .detail-snapshot-card__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .detail-snapshot-card__title {
     margin: 0;
     font-size: 0.8rem;
-    color: #888;
-  }
-
-  /* в”Ђв”Ђ Sections в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  .detail-section {
-    margin-bottom: 2rem;
-    padding: 1.25rem 1.5rem;
-    background: #fff;
-    border: 1px solid var(--shelly-color-border, #e0e0e0);
-    border-radius: 8px;
-  }
-  .detail-section--placeholder {
-    background: var(--shelly-color-surface, #f5f5f5);
-    border-style: dashed;
-  }
-  .detail-section__heading {
-    margin: 0 0 1rem;
-    font-size: 1rem;
-    font-weight: 700;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: #555;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--shelly-color-border, #e0e0e0);
+    color: #455166;
   }
-  .detail-section--placeholder .detail-section__heading {
-    color: #aaa;
+  .detail-snapshot-card__summary {
+    margin: 0;
+    font-size: 0.8rem;
+    color: #59667c;
+    line-height: 1.45;
   }
 
-  /* в”Ђв”Ђ Definition list в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
+  .detail-hub-actions { margin-top: 0.2rem; }
+  .detail-next-target {
+    display: inline-block;
+    border-radius: 6px;
+    border: 1px dashed #c6ceda;
+    background: #f8fafc;
+    color: #5d6b80;
+    font-size: 0.76rem;
+    padding: 0.35rem 0.6rem;
+  }
+
+  .detail-main-grid,
+  .detail-support-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .detail-main-grid__card { height: 100%; }
+
   .detail-dl {
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 0.4rem 1.5rem;
     margin: 0;
   }
-  .detail-dl--compact { margin-top: 0.75rem; }
   .detail-dl__row { display: contents; }
   .detail-dl dt {
     font-size: 0.78rem;
@@ -745,8 +860,6 @@ const STYLES = `
     white-space: pre-wrap;
     color: #555;
   }
-
-  /* в”Ђв”Ђ Code span в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
   .detail-code {
     font-family: var(--shelly-font-mono, monospace);
     font-size: 0.78rem;
@@ -756,69 +869,6 @@ const STYLES = `
     color: #555;
   }
 
-  /* в”Ђв”Ђ Badges в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  .detail-badge {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: 3px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    white-space: nowrap;
-    text-transform: capitalize;
-  }
-
-  .detail-badge--priority-low     { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--priority-normal  { background: #e3f2fd; color: #1565c0; }
-  .detail-badge--priority-high    { background: #fff3e0; color: #e65100; }
-  .detail-badge--priority-urgent  { background: #fce4ec; color: #880e4f; }
-
-  .detail-badge--status-draft     { background: #fafafa; color: #555; border: 1px solid #ddd; }
-  .detail-badge--status-submitted { background: #e3f2fd; color: #1565c0; }
-  .detail-badge--status-in_review { background: #fff3e0; color: #e65100; }
-  .detail-badge--status-approved  { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--status-rejected  { background: #fce4ec; color: #880e4f; }
-  .detail-badge--status-cancelled { background: #f3e5f5; color: #6a1b9a; }
-
-  .detail-badge--pipeline         { background: #f0f4ff; color: #1a1a2e; border: 1px solid #c0cbf0; }
-
-  .detail-badge--brief-ready      { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--brief-draft      { background: #fff8e1; color: #795548; }
-
-  .detail-badge--target-pending     { background: #fafafa; color: #555; border: 1px solid #ddd; }
-  .detail-badge--target-in_progress { background: #fff3e0; color: #e65100; }
-  .detail-badge--target-complete    { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--target-skipped     { background: #f3e5f5; color: #6a1b9a; }
-
-  .detail-badge--claim-verified   { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--claim-unverified { background: #fff8e1; color: #795548; }
-  .detail-badge--claim-disputed   { background: #fce4ec; color: #880e4f; }
-  .detail-badge--claim-excluded   { background: #f5f5f5; color: #888; }
-
-  /* draft_status badges */
-  .detail-badge--draft-ai_draft   { background: #e3f2fd; color: #1565c0; }
-  .detail-badge--draft-in_review  { background: #fff3e0; color: #e65100; }
-  .detail-badge--draft-approved   { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--draft-rejected   { background: #fce4ec; color: #880e4f; }
-  .detail-badge--draft-published  { background: #e0f7fa; color: #006064; }
-
-  /* version_status badges */
-  .detail-badge--version-draft    { background: #fafafa; color: #555; border: 1px solid #ddd; }
-  .detail-badge--version-current  { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--version-archived { background: #f5f5f5; color: #888; }
-
-  .detail-badge--approval-approved           { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--approval-revision_requested { background: #fff3e0; color: #e65100; }
-  .detail-badge--approval-rejected           { background: #fce4ec; color: #880e4f; }
-  .detail-badge--approval-pending            { background: #e3f2fd; color: #1565c0; }
-
-  .detail-badge--publish-queued    { background: #e3f2fd; color: #1565c0; }
-  .detail-badge--publish-running   { background: #fff3e0; color: #e65100; }
-  .detail-badge--publish-completed { background: #e8f5e9; color: #2e7d32; }
-  .detail-badge--publish-failed    { background: #fce4ec; color: #880e4f; }
-  .detail-badge--publish-cancelled { background: #f5f5f5; color: #666; }
-  .detail-badge--publish-skipped   { background: #f3e5f5; color: #6a1b9a; }
-
-  /* в”Ђв”Ђ Target sites в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
   .detail-targets { display: flex; flex-direction: column; gap: 0.5rem; }
   .detail-target-card {
     display: flex;
@@ -836,11 +886,6 @@ const STYLES = `
     font-family: var(--shelly-font-mono, monospace);
   }
 
-  /* в”Ђв”Ђ Workflow stat row в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  /*
-   * Used by Gpt1Card and Gpt2Card to show status/count/date stats in a
-   * compact horizontal band before the action buttons.
-   */
   .wf-stat-row {
     display: flex;
     flex-wrap: wrap;
@@ -872,7 +917,6 @@ const STYLES = `
     color: var(--shelly-color-primary, #1a1a2e);
   }
 
-  /* в”Ђв”Ђ Workflow pills в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
   .wf-pills {
     display: flex;
     flex-wrap: wrap;
@@ -892,65 +936,12 @@ const STYLES = `
   .wf-pill--muted   { background: #f5f5f5; color: #999; font-weight: 400; }
   .wf-pill--queue   { background: #ecf4ff; color: #1a4f8a; }
 
-  /* в”Ђв”Ђ Action row в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  .detail-action-row {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    margin-top: 1.25rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--shelly-color-border, #e0e0e0);
-    flex-wrap: wrap;
-  }
-  .detail-action-row__hint {
-    margin: 0;
-    font-size: 0.75rem;
-    color: #999;
-    font-style: italic;
-  }
-
-  /* в”Ђв”Ђ Generic action button (link-styled) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  .detail-action-btn {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.45rem 0.9rem;
-    border-radius: 5px;
-    font-size: 0.85rem;
-    font-weight: 600;
-    text-decoration: none;
-    transition: opacity 0.15s;
-    white-space: nowrap;
-  }
-  .detail-action-btn--secondary {
-    background: var(--shelly-color-surface, #f0f0f0);
-    color: var(--shelly-color-primary, #1a1a2e);
-    border: 1px solid var(--shelly-color-border, #ccc);
-  }
-  .detail-action-btn--secondary:hover { opacity: 0.8; }
-
-  /* в”Ђв”Ђ Proofread / review link (primary CTA) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
-  .detail-proofread-link {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.45rem 0.9rem;
-    border-radius: 5px;
-    background: var(--shelly-color-primary, #1a1a2e);
-    color: #fff;
-    font-size: 0.85rem;
-    font-weight: 600;
-    text-decoration: none;
-    transition: opacity 0.15s;
-  }
-  .detail-proofread-link:hover { opacity: 0.85; }
-
-  /* в”Ђв”Ђ Empty / placeholder в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
   .detail-empty {
     margin: 0;
     font-size: 0.875rem;
     color: #888;
   }
 
-  /* в”Ђв”Ђ Error screen в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
   .admin-screen-error {
     padding: 2rem;
     text-align: center;
@@ -965,4 +956,12 @@ const STYLES = `
     text-decoration: none;
   }
   .admin-screen-error__back:hover { text-decoration: underline; }
+
+  @media (max-width: 940px) {
+    .detail-snapshot-grid,
+    .detail-main-grid,
+    .detail-support-grid {
+      grid-template-columns: 1fr;
+    }
+  }
 `

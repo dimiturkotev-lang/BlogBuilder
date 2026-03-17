@@ -41,6 +41,10 @@ import { redirect } from 'next/navigation'
 import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-session'
 import { fetchVersionForProofread } from '@/lib/admin/version-proofread'
 import { ProofreadForm } from './ProofreadForm'
+import { AdminPageHeader } from '../../../_components/AdminPageHeader'
+import { AdminCard } from '../../../_components/AdminCard'
+import { StatusBadge } from '../../../_components/StatusBadge'
+import { AdminContextSubnav } from '../../../_components/AdminContextSubnav'
 
 // ─── Route config ─────────────────────────────────────────────────────────────
 
@@ -92,40 +96,41 @@ export default async function ProofreadPage({ params }: PageProps) {
   // ── 3. Render ──────────────────────────────────────────────────────────────
   return (
     <>
-      {/* ── Breadcrumb ───────────────────────────────────────────────────── */}
-      <nav className="pe-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/content-requests" className="pe-breadcrumb__link">
-          Content Requests
-        </Link>
-        <span className="pe-breadcrumb__sep" aria-hidden>›</span>
-        <Link href={`/admin/content-requests/${id}`} className="pe-breadcrumb__link">
-          {data.contentRequestTitle}
-        </Link>
-        <span className="pe-breadcrumb__sep" aria-hidden>›</span>
-        <span className="pe-breadcrumb__current">Proofread</span>
-      </nav>
+      <AdminPageHeader
+        title="Proofreading Editor"
+        description={data.title}
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Content Requests', href: '/admin/content-requests' },
+          { label: data.contentRequestTitle, href: `/admin/content-requests/${id}` },
+          { label: 'GPT2 Proofread' },
+        ]}
+        primaryAction={{ label: 'Back to request', href: `/admin/content-requests/${id}` }}
+        statusChips={[
+          { label: `Version ${data.versionNumber}`, tone: 'info' },
+          { label: `Created ${formatDateTime(data.createdAt)}`, tone: 'neutral' },
+        ]}
+      />
 
-      {/* ── Page header ──────────────────────────────────────────────────── */}
-      <div className="pe-header">
-        <div className="pe-header__main">
-          <h1 className="pe-title">Proofreading Editor</h1>
-          <p className="pe-header__subtitle">{data.title}</p>
-        </div>
+      <AdminContextSubnav
+        ariaLabel="Editorial workflow navigation"
+        items={[
+          { label: 'Queue', href: '/admin/content-requests', match: 'exact' },
+          { label: 'Request Overview', href: `/admin/content-requests/${id}`, match: 'exact' },
+          { label: 'GPT1 Brief', href: `/admin/content-requests/${id}/brief`, match: 'prefix' },
+          { label: 'GPT2 Draft', href: `/admin/content-requests/${id}/proofread`, match: 'prefix' },
+        ]}
+      />
 
-        {/* Version & status badges */}
+      <AdminCard title="Draft Context" description="Current editorial state and internal references for this version.">
         <div className="pe-header__meta">
-          <span className={`pe-badge pe-badge--version-${data.versionStatus}`}>
-            Version {data.versionNumber} · {data.versionStatus}
-          </span>
-          <span className={`pe-badge pe-badge--draft-${data.draftStatus}`}>
-            Draft: {data.draftStatus}
-          </span>
+          <StatusBadge status={data.versionStatus} label={`Version: ${data.versionStatus}`} />
+          <StatusBadge status={data.draftStatus} label={`Draft: ${data.draftStatus}`} />
           <span className="pe-header__date">
             Version created {formatDateTime(data.createdAt)}
           </span>
         </div>
 
-        {/* Internal IDs — visible for ops reference */}
         <details className="pe-header__ids">
           <summary className="pe-header__ids-toggle">Internal IDs</summary>
           <dl className="pe-ids-dl">
@@ -143,7 +148,7 @@ export default async function ProofreadPage({ params }: PageProps) {
             </div>
           </dl>
         </details>
-      </div>
+      </AdminCard>
 
       {/* ── Proofreading form (client component) ─────────────────────────── */}
       <ProofreadForm data={data} />
@@ -192,43 +197,11 @@ function ProofreadError({
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const PAGE_STYLES = `
-  /* ── Breadcrumb ─────────────────────────────────────────────────────── */
-  .pe-breadcrumb {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.78rem;
-    color: #aaa;
-    margin-bottom: 1.25rem;
-    flex-wrap: wrap;
-  }
-  .pe-breadcrumb__link {
-    color: var(--shelly-color-accent, #0066cc);
-    text-decoration: none;
-  }
-  .pe-breadcrumb__link:hover { text-decoration: underline; }
-  .pe-breadcrumb__sep { color: #ccc; }
-  .pe-breadcrumb__current { color: #888; }
-
-  /* ── Page header ─────────────────────────────────────────────────────── */
   .pe-header {
-    margin-bottom: 1.75rem;
+    margin-bottom: 1rem;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-  }
-  .pe-header__main { display: flex; flex-direction: column; gap: 0.2rem; }
-  .pe-title {
-    margin: 0;
-    font-size: 1.4rem;
-    font-weight: 700;
-    color: var(--shelly-color-primary, #1a1a2e);
-  }
-  .pe-header__subtitle {
-    margin: 0;
-    font-size: 0.95rem;
-    color: #555;
-    font-style: italic;
   }
   .pe-header__meta {
     display: flex;
@@ -241,26 +214,6 @@ const PAGE_STYLES = `
     font-size: 0.72rem;
     color: #aaa;
     margin-left: auto;
-  }
-
-  /* ── Badges ──────────────────────────────────────────────────────────── */
-  .pe-badge {
-    display: inline-block;
-    padding: 0.2rem 0.55rem;
-    border-radius: 4px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    border: 1px solid transparent;
-  }
-  .pe-badge--version-draft    { background: #fafafa; color: #555; border-color: #ddd; }
-  .pe-badge--version-current  { background: #e8f5e9; color: #2e7d32; }
-  .pe-badge--version-archived { background: #f5f5f5; color: #888; }
-  .pe-badge--draft-ai_draft   { background: #e3f2fd; color: #1565c0; }
-  .pe-badge--draft-in_review  { background: #fff3e0; color: #e65100; }
-  .pe-badge--draft-approved   { background: #e8f5e9; color: #2e7d32; }
-  .pe-badge--draft-rejected   { background: #fce4ec; color: #880e4f; }
-  .pe-badge--draft-published  { background: #e0f7fa; color: #006064; }
 
   /* ── Internal IDs collapsible ────────────────────────────────────────── */
   .pe-header__ids {

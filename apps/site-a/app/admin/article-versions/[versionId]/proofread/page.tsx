@@ -47,6 +47,9 @@ import { fetchDraftForReview } from '@/lib/admin/draft-review'
 import { DraftReviewForm } from './DraftReviewForm'
 import { EditorialWorkflowHeader } from '../../../_components/EditorialWorkflowHeader'
 import { AdminPageHeader } from '../../../_components/AdminPageHeader'
+import { AdminCard } from '../../../_components/AdminCard'
+import { StatusBadge } from '../../../_components/StatusBadge'
+import { AdminContextSubnav } from '../../../_components/AdminContextSubnav'
 
 // ─── Route config ─────────────────────────────────────────────────────────────
 
@@ -145,13 +148,25 @@ export default async function DraftReviewPage({ params }: PageProps) {
         ]}
       />
 
-      {/* ── Additional context metadata ──────────────────────────────────── */}
-      <div className="dr-header">
+      <AdminContextSubnav
+        ariaLabel="Editorial workflow navigation"
+        items={[
+          { label: 'Queue', href: '/admin/content-requests', match: 'exact' },
+          { label: 'Request Overview', href: `/admin/content-requests/${data.contentRequestId}`, match: 'exact' },
+          { label: 'GPT1 Brief', href: `/admin/content-requests/${data.contentRequestId}/brief`, match: 'prefix' },
+          { label: 'GPT2 Draft', href: `/admin/article-versions/${data.versionId}/proofread`, match: 'prefix' },
+          { label: 'Layout & Assets', href: `/admin/article-versions/${data.versionId}/layout-assets`, match: 'prefix' },
+          { label: 'Preview', href: `/admin/article-versions/${data.versionId}/preview`, match: 'prefix' },
+        ]}
+      />
+
+      <AdminCard title="Draft Context" description="Review status and internal references before proofreading.">
         <div className="dr-header__meta">
+          <StatusBadge status={data.versionStatus} label={`Version: ${data.versionStatus}`} />
+          <StatusBadge status={data.draftStatus} label={`Draft: ${data.draftStatus}`} />
           <span className="dr-header__date">Version created {formatDateTime(data.createdAt)}</span>
         </div>
 
-        {/* Internal IDs — visible for ops reference */}
         <details className="dr-header__ids">
           <summary className="dr-header__ids-toggle">Internal IDs</summary>
           <dl className="dr-ids-dl">
@@ -169,8 +184,7 @@ export default async function DraftReviewPage({ params }: PageProps) {
             </div>
           </dl>
         </details>
-
-      </div>
+      </AdminCard>
 
       <EditorialWorkflowHeader
         currentStep="GPT2 Draft"
@@ -260,25 +274,6 @@ const PAGE_STYLES = `
   .dr-breadcrumb__current { color: #888; }
 
   /* ── Page header ─────────────────────────────────────────────────────────── */
-  .dr-header {
-    margin-bottom: 1.75rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .dr-header__main { display: flex; flex-direction: column; gap: 0.2rem; }
-  .dr-title {
-    margin: 0;
-    font-size: 1.4rem;
-    font-weight: 700;
-    color: var(--shelly-color-primary, #1a1a2e);
-  }
-  .dr-header__subtitle {
-    margin: 0;
-    font-size: 0.95rem;
-    color: #555;
-    font-style: italic;
-  }
   .dr-header__meta {
     display: flex;
     align-items: center;
@@ -291,28 +286,6 @@ const PAGE_STYLES = `
     color: #aaa;
     margin-left: auto;
   }
-
-  /* ── Badges ──────────────────────────────────────────────────────────────── */
-  .dr-badge {
-    display: inline-block;
-    padding: 0.2rem 0.55rem;
-    border-radius: 4px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    border: 1px solid transparent;
-    background: var(--shelly-color-surface, #eee);
-    color: #555;
-  }
-  .dr-badge--version-draft    { background: #fafafa; color: #555; border-color: #ddd; }
-  .dr-badge--version-current  { background: #e8f5e9; color: #2e7d32; }
-  .dr-badge--version-archived { background: #f5f5f5; color: #888; }
-  .dr-badge--draft-ai_draft   { background: #e3f2fd; color: #1565c0; }
-  .dr-badge--draft-in_review  { background: #fff3e0; color: #e65100; }
-  .dr-badge--draft-approved   { background: #e8f5e9; color: #2e7d32; }
-  .dr-badge--draft-rejected   { background: #fce4ec; color: #880e4f; }
-  .dr-badge--draft-published  { background: #e0f7fa; color: #006064; }
-  .dr-badge--layout           { background: #f3e5f5; color: #6a1b9a; }
 
   /* ── Internal IDs ────────────────────────────────────────────────────────── */
   .dr-header__ids { margin-top: 0.1rem; }

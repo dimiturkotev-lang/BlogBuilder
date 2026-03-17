@@ -4,6 +4,8 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { finalizePreviewDecision } from '@/app/admin/actions/finalize-preview'
 import type { FinalizePreviewResult } from '@/app/admin/actions/finalize-preview'
+import { StatusBadge } from '@/app/admin/_components/StatusBadge'
+import { PageActionBar } from '@/app/admin/_components/PageActionBar'
 
 interface FinalApprovalPanelProps {
   versionId: string
@@ -78,11 +80,13 @@ export function FinalApprovalPanel(props: FinalApprovalPanelProps) {
       <div className="fp-approval__status-grid">
         <div>
           <span className="fp-approval__label">Draft status</span>
-          <span className="fp-approval__value">{props.draftStatus}</span>
+          <span className="fp-approval__value"><StatusBadge status={props.draftStatus} /></span>
         </div>
         <div>
           <span className="fp-approval__label">Final approval</span>
-          <span className="fp-approval__value">{latestApprovalStatus ?? 'none'}</span>
+          <span className="fp-approval__value">
+            {latestApprovalStatus ? <StatusBadge status={latestApprovalStatus} /> : 'none'}
+          </span>
         </div>
         <div>
           <span className="fp-approval__label">Approved/reviewed at</span>
@@ -90,7 +94,11 @@ export function FinalApprovalPanel(props: FinalApprovalPanelProps) {
         </div>
         <div>
           <span className="fp-approval__label">Publish queue status</span>
-          <span className="fp-approval__value">{latestPublishJob?.status ?? props.publishJobStatus ?? 'not queued'}</span>
+          <span className="fp-approval__value">
+            {latestPublishJob?.status || props.publishJobStatus
+              ? <StatusBadge status={latestPublishJob?.status ?? props.publishJobStatus} />
+              : 'not queued'}
+          </span>
         </div>
         <div>
           <span className="fp-approval__label">Publish job ID</span>
@@ -119,32 +127,40 @@ export function FinalApprovalPanel(props: FinalApprovalPanelProps) {
         rows={4}
       />
 
-      <div className="fp-approval__actions">
-        <button
-          type="button"
-          className="fp-btn fp-btn--approve"
-          onClick={() => submit('approve_and_queue')}
-          disabled={isPending}
-        >
-          {buttonLabel('approve_and_queue', pendingDecision, isPending)}
-        </button>
-        <button
-          type="button"
-          className="fp-btn fp-btn--revise"
-          onClick={() => submit('revision_requested')}
-          disabled={isPending}
-        >
-          {buttonLabel('revision_requested', pendingDecision, isPending)}
-        </button>
-        <button
-          type="button"
-          className="fp-btn fp-btn--reject"
-          onClick={() => submit('rejected')}
-          disabled={isPending}
-        >
-          {buttonLabel('rejected', pendingDecision, isPending)}
-        </button>
-      </div>
+      <PageActionBar
+        primary={(
+          <button
+            type="button"
+            className="fp-btn fp-btn--approve"
+            onClick={() => submit('approve_and_queue')}
+            disabled={isPending}
+          >
+            {buttonLabel('approve_and_queue', pendingDecision, isPending)}
+          </button>
+        )}
+        secondary={[
+          <button
+            type="button"
+            className="fp-btn fp-btn--revise"
+            onClick={() => submit('revision_requested')}
+            disabled={isPending}
+            key="revise"
+          >
+            {buttonLabel('revision_requested', pendingDecision, isPending)}
+          </button>,
+        ]}
+        caution={[
+          <button
+            type="button"
+            className="fp-btn fp-btn--reject"
+            onClick={() => submit('rejected')}
+            disabled={isPending}
+            key="reject"
+          >
+            {buttonLabel('rejected', pendingDecision, isPending)}
+          </button>,
+        ]}
+      />
 
       {result && !isPending && (
         result.ok ? (
