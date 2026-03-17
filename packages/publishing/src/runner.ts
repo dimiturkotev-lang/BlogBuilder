@@ -1,37 +1,63 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { PublishJobRecord, PublisherInput, PublisherOutput } from './types.js'
+import type {
+  PublishJobDispatchContext,
+  PublishJobRecord,
+  PublishJobSiteTarget,
+  PublisherInput,
+  PublisherOutput,
+} from './types.js'
 
 export interface PublishJobRunnerParams {
   supabase: SupabaseClient
-  jobId: string
   workerId: string
+  jobId?: string
+  targetSiteDomain?: string
   claimTtlSeconds?: number
-  publisher: (input: PublisherInput) => Promise<PublisherOutput>
+  resolvePublisher: (context: PublishJobDispatchContext) => Promise<((input: PublisherInput) => Promise<PublisherOutput>) | null>
+  onEvent?: (event: PublishRunnerEvent) => Promise<void> | void
 }
 
 export type PublishJobRunnerResult =
   | {
       outcome: 'not_claimed'
       reason: string
-      jobId: string
+      jobId: string | null
     }
   | {
       outcome: 'published'
       jobId: string
       publishedUrl: string
       providerReference: string | null
+      siteDomain: string
     }
   | {
       outcome: 'retry_scheduled'
       jobId: string
       reason: string
       nextRetryAt: string
+      siteDomain: string
     }
   | {
       outcome: 'failed'
       jobId: string
       reason: string
+      siteDomain: string
     }
+
+export interface PublishRunnerEvent {
+  type:
+    | 'publish_job_not_claimed'
+    | 'publish_job_claimed'
+    | 'publish_job_dispatched'
+    | 'publish_job_published'
+    | 'publish_job_retry_scheduled'
+    | 'publish_job_failed'
+  jobId: string | null
+  workerId: string
+  siteDomain?: string
+  reason?: string
+  details?: Record<string, unknown>
+}
 
 interface RpcClaimResponse {
   claimed: boolean
@@ -51,6 +77,140 @@ function asSingleRow<T>(data: T[] | null): T | null {
   return data[0] ?? null
 }
 
+function asSiteTargetRow(data: unknown): PublishJobSiteTarget | null {
+  if (!Array.isArray(data) || data.length === 0) return null
+  const row = data[0] as {
+    content_request_target_id: string
+    target_locale: string | null
+    sites: Array<{
+      id: string
+      slug: string
+      name: string | null
+      domain: string
+      default_locale: string
+    }>
+  }
+
+  const site = row.sites?.[0]
+  if (!site) return null
+
+  return {
+    content_request_target_id: row.content_request_target_id,
+    target_locale: row.target_locale,
+    site,
+  }
+}
+
+async function writeAuditLog(params: {
+  supabase: SupabaseClient
+  event: PublishRunnerEvent
+}): Promise<void> {
+  const { supabase, event } = params
+  if (!event.jobId) return
+
+  await supabase
+    .from('logs')
+    .insert({
+      entity_type: 'publish_job',
+      entity_id: event.jobId,
+      log_level: event.type === 'publish_job_failed' ? 'error' : 'info',
+      event_type: event.type,
+      message: event.reason ?? event.type,
+      actor_id: null,
+      details: {
+        worker_id: event.workerId,
+        site_domain: event.siteDomain ?? null,
+        ...event.details,
+      },
+    })
+}
+
+async function emitEvent(params: {
+  supabase: SupabaseClient
+  event: PublishRunnerEvent
+  onEvent?: (event: PublishRunnerEvent) => Promise<void> | void
+}): Promise<void> {
+  const { supabase, event, onEvent } = params
+
+  try {
+    await writeAuditLog({ supabase, event })
+  } catch {
+    // Logging must not block publishing state transitions.
+  }
+
+  if (!onEvent) return
+  await onEvent(event)
+}
+
+async function loadSiteTargetForJob(params: {
+  supabase: SupabaseClient
+  job: PublishJobRecord
+}): Promise<PublishJobSiteTarget> {
+  const { supabase, job } = params
+
+  const targetResult = await supabase
+    .from('content_request_targets')
+    .select('id, target_locale, sites!inner(id, slug, name, domain, default_locale)')
+    .eq('id', job.content_request_target_id)
+    .limit(1)
+
+  if (targetResult.error) {
+    throw new Error(`Failed to load content_request_target for publish job ${job.id}: ${targetResult.error.message}`)
+  }
+
+  const siteTarget = asSiteTargetRow((targetResult.data ?? []).map((row) => ({
+    content_request_target_id: row.id,
+    target_locale: row.target_locale,
+    sites: row.sites as Array<{
+      id: string
+      slug: string
+      name: string | null
+      domain: string
+      default_locale: string
+    }>,
+  })))
+
+  if (!siteTarget) {
+    throw new Error(`No site target found for publish job ${job.id}.`)
+  }
+
+  return siteTarget
+}
+
+async function claimPublishJob(params: {
+  supabase: SupabaseClient
+  workerId: string
+  claimTtlSeconds: number
+  jobId?: string
+  targetSiteDomain?: string
+}): Promise<RpcClaimResponse | null> {
+  const { supabase, workerId, claimTtlSeconds, jobId, targetSiteDomain } = params
+
+  if (jobId) {
+    const claimRpc = await supabase.rpc('rpc_publish_job_claim', {
+      p_job_id: jobId,
+      p_worker_id: workerId,
+      p_claim_ttl_seconds: claimTtlSeconds,
+    })
+    if (claimRpc.error) {
+      throw new Error(`Failed to claim publish job ${jobId}: ${claimRpc.error.message}`)
+    }
+    return asSingleRow(claimRpc.data as RpcClaimResponse[] | null)
+  }
+
+  const claimNextRpc = await supabase.rpc('rpc_publish_job_claim_next', {
+    p_worker_id: workerId,
+    p_claim_ttl_seconds: claimTtlSeconds,
+    p_target_site_domain: targetSiteDomain ?? null,
+  })
+
+  if (claimNextRpc.error) {
+    throw new Error(`Failed to claim next publish job: ${claimNextRpc.error.message}`)
+  }
+
+  return asSingleRow(claimNextRpc.data as RpcClaimResponse[] | null)
+}
+
 function assertPublishJobRecord(job: PublishJobRecord | null, context: string): PublishJobRecord {
   if (!job) {
     throw new Error(`RPC ${context} returned no publish job payload.`)
@@ -61,36 +221,105 @@ function assertPublishJobRecord(job: PublishJobRecord | null, context: string): 
 export async function runPublishJobById(params: PublishJobRunnerParams): Promise<PublishJobRunnerResult> {
   const {
     supabase,
-    jobId,
     workerId,
-    publisher,
+    jobId,
+    resolvePublisher,
+    onEvent,
     claimTtlSeconds = 300,
+    targetSiteDomain,
   } = params
 
-  const claimRpc = await supabase.rpc('rpc_publish_job_claim', {
-    p_job_id: jobId,
-    p_worker_id: workerId,
-    p_claim_ttl_seconds: claimTtlSeconds,
+  const claimRow = await claimPublishJob({
+    supabase,
+    workerId,
+    claimTtlSeconds,
+    jobId,
+    targetSiteDomain,
   })
 
-  if (claimRpc.error) {
-    throw new Error(`Failed to claim publish job ${jobId}: ${claimRpc.error.message}`)
-  }
-
-  const claimRow = asSingleRow(claimRpc.data as RpcClaimResponse[] | null)
   if (!claimRow) {
-    throw new Error(`Claim RPC returned no row for publish job ${jobId}.`)
+    throw new Error('Claim RPC returned no row.')
   }
 
   if (!claimRow.claimed || !claimRow.job) {
+    await emitEvent({
+      supabase,
+      onEvent,
+      event: {
+        type: 'publish_job_not_claimed',
+        jobId: claimRow.job?.id ?? jobId ?? null,
+        workerId,
+        reason: claimRow.reason ?? 'claim_rejected',
+      },
+    })
+
     return {
       outcome: 'not_claimed',
       reason: claimRow.reason ?? 'claim_rejected',
-      jobId,
+      jobId: claimRow.job?.id ?? jobId ?? null,
     }
   }
 
   const claimedJob = claimRow.job
+  await emitEvent({
+    supabase,
+    onEvent,
+    event: {
+      type: 'publish_job_claimed',
+      jobId: claimedJob.id,
+      workerId,
+      details: { attempt_count: claimedJob.attempt_count },
+    },
+  })
+
+  const siteTarget = await loadSiteTargetForJob({ supabase, job: claimedJob })
+  const publisher = await resolvePublisher({ job: claimedJob, siteTarget })
+
+  if (!publisher) {
+    const retryRpc = await supabase.rpc('rpc_publish_job_retry', {
+      p_job_id: claimedJob.id,
+      p_worker_id: workerId,
+      p_error_code: 'NO_SITE_PUBLISHER_REGISTERED',
+      p_error_message: `No publisher registered for site domain ${siteTarget.site.domain}.`,
+      p_next_retry_at: null,
+      p_force_failed: true,
+    })
+
+    if (retryRpc.error) {
+      throw new Error(`Failed to mark unhandled site publish job ${claimedJob.id} as failed: ${retryRpc.error.message}`)
+    }
+
+    await emitEvent({
+      supabase,
+      onEvent,
+      event: {
+        type: 'publish_job_failed',
+        jobId: claimedJob.id,
+        workerId,
+        siteDomain: siteTarget.site.domain,
+        reason: `No publisher registered for ${siteTarget.site.domain}`,
+      },
+    })
+
+    return {
+      outcome: 'failed',
+      jobId: claimedJob.id,
+      reason: `No publisher registered for ${siteTarget.site.domain}`,
+      siteDomain: siteTarget.site.domain,
+    }
+  }
+
+  await emitEvent({
+    supabase,
+    onEvent,
+    event: {
+      type: 'publish_job_dispatched',
+      jobId: claimedJob.id,
+      workerId,
+      siteDomain: siteTarget.site.domain,
+    },
+  })
+
   const attemptStartedAt = claimedJob.last_attempted_at ?? new Date().toISOString()
   const correlationId = `publish:${claimedJob.id}:attempt:${claimedJob.attempt_count}`
 
@@ -121,11 +350,27 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
 
     const completedJob = assertPublishJobRecord(completeRow.job, 'complete')
 
+    await emitEvent({
+      supabase,
+      onEvent,
+      event: {
+        type: 'publish_job_published',
+        jobId: completedJob.id,
+        workerId,
+        siteDomain: siteTarget.site.domain,
+        details: {
+          published_url: completedJob.published_url ?? output.published_url,
+          provider_reference: output.provider_reference ?? null,
+        },
+      },
+    })
+
     return {
       outcome: 'published',
       jobId: completedJob.id,
       publishedUrl: completedJob.published_url ?? output.published_url,
       providerReference: output.provider_reference ?? null,
+      siteDomain: siteTarget.site.domain,
     }
   }
 
@@ -162,17 +407,56 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
 
   if (terminalStatus === 'retry_scheduled') {
     const retriedJob = assertPublishJobRecord(retryRow.job, 'retry')
+
+    await emitEvent({
+      supabase,
+      onEvent,
+      event: {
+        type: 'publish_job_retry_scheduled',
+        jobId: retriedJob.id,
+        workerId,
+        siteDomain: siteTarget.site.domain,
+        reason: errorMessage,
+        details: {
+          next_retry_at: retriedJob.next_retry_at ?? retryAt,
+          error_code: errorCode,
+        },
+      },
+    })
+
     return {
       outcome: 'retry_scheduled',
       jobId: retriedJob.id,
       reason: errorMessage,
       nextRetryAt: retriedJob.next_retry_at ?? retryAt ?? new Date().toISOString(),
+      siteDomain: siteTarget.site.domain,
     }
   }
+
+  await emitEvent({
+    supabase,
+    onEvent,
+    event: {
+      type: 'publish_job_failed',
+      jobId: claimedJob.id,
+      workerId,
+      siteDomain: siteTarget.site.domain,
+      reason: errorMessage,
+      details: { error_code: errorCode },
+    },
+  })
 
   return {
     outcome: 'failed',
     jobId: claimedJob.id,
     reason: errorMessage,
+    siteDomain: siteTarget.site.domain,
   }
+}
+
+export async function runNextEligiblePublishJob(params: Omit<PublishJobRunnerParams, 'jobId'>): Promise<PublishJobRunnerResult> {
+  return runPublishJobById({
+    ...params,
+    jobId: undefined,
+  })
 }

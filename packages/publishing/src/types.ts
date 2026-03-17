@@ -74,6 +74,23 @@ export interface PublisherInput {
   correlation_id: string
 }
 
+export interface PublishJobSiteTarget {
+  content_request_target_id: string
+  target_locale: string | null
+  site: {
+    id: string
+    slug: string
+    name: string | null
+    domain: string
+    default_locale: string
+  }
+}
+
+export interface PublishJobDispatchContext {
+  job: PublishJobRecord
+  siteTarget: PublishJobSiteTarget
+}
+
 export type PublisherOutput =
   | {
       status: 'published'

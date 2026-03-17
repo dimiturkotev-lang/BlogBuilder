@@ -43,6 +43,11 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
               Asset Library
             </Link>
           </li>
+          <li>
+            <Link href="/admin/publish-jobs" className="admin-nav__link">
+              Publish Jobs
+            </Link>
+          </li>
         </ul>
 
         {/* Sign-out — client component; clears session cookie and redirects to /admin/sign-in */}

@@ -9,6 +9,7 @@ export {
 
 export {
   runPublishJobById,
+  runNextEligiblePublishJob,
 } from './runner.js'
 
 export type {
@@ -17,9 +18,12 @@ export type {
   PublishAttemptResult,
   PublisherInput,
   PublisherOutput,
+  PublishJobSiteTarget,
+  PublishJobDispatchContext,
 } from './types.js'
 
 export type {
   PublishJobRunnerParams,
   PublishJobRunnerResult,
+  PublishRunnerEvent,
 } from './runner.js'
