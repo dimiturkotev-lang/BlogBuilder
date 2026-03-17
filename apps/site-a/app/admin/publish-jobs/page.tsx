@@ -20,6 +20,7 @@ import {
   runReconcilePublishJobByIdAction,
   runReconcileRecentPublishedJobsAction,
 } from '../actions/run-publish-jobs'
+import { AdminPageHeader } from '../_components/AdminPageHeader'
 
 export const dynamic = 'force-dynamic'
 
@@ -188,16 +189,19 @@ export default async function PublishJobsAdminPage({ searchParams }: PageProps) 
 
   return (
     <section className="publish-admin">
-      <header className="publish-admin__header">
-        <h1>Publish Jobs (Internal Debug + Health)</h1>
-        <p>
-          Internal Phase 8 operations surface for execution and observability. This stays lightweight and uses
-          <code>publish_jobs</code> as the source of truth.
-        </p>
-        <p>
-          <Link href="/admin/publish-jobs/validation">Open Phase 8 validation checklist</Link>
-        </p>
-      </header>
+      <AdminPageHeader
+        title="Publish Jobs (Internal Debug + Health)"
+        description="Internal Phase 8 operations surface for execution and observability using publish_jobs as source of truth."
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Publish Jobs' },
+        ]}
+        primaryAction={{ label: 'Open Phase 8 Validation', href: '/admin/publish-jobs/validation' }}
+        statusChips={[
+          { label: `Status filter: ${selectedStatus}`, tone: 'info' },
+          { label: `Window: ${selectedWindow}`, tone: 'neutral' },
+        ]}
+      />
 
       {feedbackOutcome ? (
         <div className={`publish-admin__feedback publish-admin__feedback--${feedbackOutcome}`}>

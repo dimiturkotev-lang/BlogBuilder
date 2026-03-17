@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
 import { fetchLayoutAssetsEditorData } from '@/lib/admin/layout-assets'
 import { LayoutAssetsForm } from './LayoutAssetsForm'
+import { AdminPageHeader } from '../../../_components/AdminPageHeader'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,41 +36,30 @@ export default async function LayoutAssetsPage({ params }: PageProps) {
 
   return (
     <>
-      <nav className="la-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/content-requests" className="la-breadcrumb__link">Content Requests</Link>
-        <span className="la-breadcrumb__sep" aria-hidden>&gt;</span>
-        <Link href={`/admin/content-requests/${data.contentRequestId}`} className="la-breadcrumb__link">
-          {data.contentRequestTitle}
-        </Link>
-        <span className="la-breadcrumb__sep" aria-hidden>&gt;</span>
-        <Link href={`/admin/article-versions/${data.versionId}/proofread`} className="la-breadcrumb__link">
-          Draft Review
-        </Link>
-        <span className="la-breadcrumb__sep" aria-hidden>&gt;</span>
-        <span className="la-breadcrumb__current">Layout and Assets</span>
-      </nav>
-
-      <header className="la-header">
-        <h1 className="la-title">Layout and Asset Assignment</h1>
-        <p className="la-meta">
-          {data.title} | Version {data.versionNumber} ({data.versionStatus})
-        </p>
-        <div className="la-header__actions">
-          <Link
-            href="/admin/assets/upload"
-            className="la-header__link"
-          >
-            Upload New Image
-          </Link>
-          <Link
-            href={`/admin/article-versions/${data.versionId}/preview`}
-            prefetch={false}
-            className="la-header__link"
-          >
-            Open Final Preview
-          </Link>
-        </div>
-      </header>
+      <AdminPageHeader
+        title="Layout and Asset Assignment"
+        description={`${data.title} | Version ${data.versionNumber} (${data.versionStatus})`}
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Content Requests', href: '/admin/content-requests' },
+          { label: data.contentRequestTitle, href: `/admin/content-requests/${data.contentRequestId}` },
+          { label: 'GPT2 Draft', href: `/admin/article-versions/${data.versionId}/proofread` },
+          { label: 'Layout & Assets' },
+        ]}
+        primaryAction={{
+          label: 'Open Final Preview',
+          href: `/admin/article-versions/${data.versionId}/preview`,
+        }}
+        secondaryActions={[
+          { label: 'Upload New Image', href: '/admin/assets/upload' },
+        ]}
+        statusChips={[
+          { label: `Version ${data.versionNumber}: ${data.versionStatus}`, tone: 'info' },
+          data.currentLayoutKey
+            ? { label: `Layout: ${data.currentLayoutKey}`, tone: 'success' }
+            : { label: 'Layout: unassigned', tone: 'warning' },
+        ]}
+      />
 
       {/*
        * Preview integration attachment point:

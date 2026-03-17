@@ -40,6 +40,8 @@ import { redirect } from 'next/navigation'
 import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-session'
 import { fetchBriefForReview } from '@/lib/admin/brief-review'
 import { BriefReviewForm } from './BriefReviewForm'
+import { EditorialWorkflowHeader } from '../../../_components/EditorialWorkflowHeader'
+import { AdminPageHeader } from '../../../_components/AdminPageHeader'
 
 // ─── Route config ─────────────────────────────────────────────────────────────
 
@@ -87,40 +89,46 @@ export default async function BriefReviewPage({ params }: PageProps) {
   }
 
   const { data } = result
+  const gpt1Ready = data.briefStatus === 'ready' && Boolean(data.handoff)
+  const completionByStep = {
+    Request: true,
+    'GPT1 Brief': gpt1Ready,
+  } as const
+  const nextAction = gpt1Ready
+    ? {
+        label: 'Return to request detail and run GPT2',
+        href: `/admin/content-requests/${id}`,
+      }
+    : {
+        label: 'Save brief edits before GPT2',
+        actionTarget: 'Use the Save button in the Brief Review form below.',
+      }
 
   // ── 3. Render ──────────────────────────────────────────────────────────────
   return (
     <>
-      {/* ── Breadcrumb ───────────────────────────────────────────────────── */}
-      <nav className="br-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/content-requests" className="br-breadcrumb__link">
-          Content Requests
-        </Link>
-        <span className="br-breadcrumb__sep" aria-hidden>›</span>
-        <Link href={`/admin/content-requests/${id}`} className="br-breadcrumb__link">
-          {data.contentRequestTitle}
-        </Link>
-        <span className="br-breadcrumb__sep" aria-hidden>›</span>
-        <span className="br-breadcrumb__current">Review GPT 1 Brief</span>
-      </nav>
+      <AdminPageHeader
+        title="Editorial Brief"
+        description={data.contentRequestTitle}
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Content Requests', href: '/admin/content-requests' },
+          { label: data.contentRequestTitle, href: `/admin/content-requests/${id}` },
+          { label: 'GPT1 Brief' },
+        ]}
+        primaryAction={{ label: 'Back to request', href: `/admin/content-requests/${id}` }}
+        statusChips={[
+          { label: `Brief: ${data.briefStatus}`, tone: gpt1Ready ? 'success' : 'warning' },
+          data.handoff
+            ? { label: `Handoff: ${data.handoff.handoffStatus}`, tone: 'info' }
+            : { label: 'Handoff: missing', tone: 'warning' },
+          { label: `Generated ${formatDateTime(data.createdAt)}`, tone: 'neutral' },
+        ]}
+      />
 
-      {/* ── Page header ──────────────────────────────────────────────────── */}
+      {/* ── Additional context metadata ──────────────────────────────────── */}
       <div className="br-header">
-        <div className="br-header__main">
-          <h1 className="br-title">Editorial Brief</h1>
-          <p className="br-header__subtitle">{data.contentRequestTitle}</p>
-        </div>
-
-        {/* Brief status + timestamps */}
         <div className="br-header__meta">
-          <span className={`br-badge br-badge--${data.briefStatus}`}>
-            Brief: {data.briefStatus}
-          </span>
-          {data.handoff && (
-            <span className={`br-badge br-badge--${data.handoff.handoffStatus}`}>
-              Handoff: {data.handoff.handoffStatus}
-            </span>
-          )}
           <span className="br-header__date">
             Generated {formatDateTime(data.createdAt)}
             {data.updatedAt !== data.createdAt && (
@@ -161,6 +169,18 @@ export default async function BriefReviewPage({ params }: PageProps) {
           to trigger GPT 2.
         </div>
       </div>
+
+      <EditorialWorkflowHeader
+        currentStep="GPT1 Brief"
+        completionByStep={completionByStep}
+        nextAction={nextAction}
+        metaChips={[
+          { label: `Brief: ${data.briefStatus}`, tone: gpt1Ready ? 'success' : 'warning' },
+          data.handoff
+            ? { label: `Handoff: ${data.handoff.handoffStatus}`, tone: 'info' }
+            : { label: 'Handoff: missing', tone: 'warning' },
+        ]}
+      />
 
       {/* ── Brief review form (client component) ─────────────────────────── */}
       <BriefReviewForm data={data} />

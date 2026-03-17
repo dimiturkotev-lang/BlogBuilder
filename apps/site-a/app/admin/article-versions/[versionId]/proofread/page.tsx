@@ -45,6 +45,8 @@ import { redirect } from 'next/navigation'
 import { requireAdminSession, AdminAuthError } from '@/lib/admin/require-admin-session'
 import { fetchDraftForReview } from '@/lib/admin/draft-review'
 import { DraftReviewForm } from './DraftReviewForm'
+import { EditorialWorkflowHeader } from '../../../_components/EditorialWorkflowHeader'
+import { AdminPageHeader } from '../../../_components/AdminPageHeader'
 
 // ─── Route config ─────────────────────────────────────────────────────────────
 
@@ -92,51 +94,61 @@ export default async function DraftReviewPage({ params }: PageProps) {
   }
 
   const { data } = result
+  const gpt2Complete = data.draftStatus === 'approved' || data.draftStatus === 'published'
+  const completionByStep = {
+    Request: true,
+    'GPT1 Brief': true,
+    'GPT2 Draft': gpt2Complete,
+    'Layout & Assets': Boolean(data.layoutKeySnap),
+  } as const
+  const nextAction = data.layoutKeySnap
+    ? {
+        label: 'Open final preview',
+        href: `/admin/article-versions/${data.versionId}/preview`,
+      }
+    : {
+        label: 'Assign layout and assets',
+        href: `/admin/article-versions/${data.versionId}/layout-assets`,
+      }
 
   // ── 3. Render ──────────────────────────────────────────────────────────────
   return (
     <>
-      {/* ── Breadcrumb ───────────────────────────────────────────────────── */}
-      <nav className="dr-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/content-requests" className="dr-breadcrumb__link">
-          Content Requests
-        </Link>
-        <span className="dr-breadcrumb__sep" aria-hidden>›</span>
-        <Link
-          href={`/admin/content-requests/${data.contentRequestId}`}
-          className="dr-breadcrumb__link"
-        >
-          {data.contentRequestTitle}
-        </Link>
-        <span className="dr-breadcrumb__sep" aria-hidden>›</span>
-        <span className="dr-breadcrumb__current">
-          Review Draft — v{data.versionNumber}
-        </span>
-      </nav>
+      <AdminPageHeader
+        title="Draft Review"
+        description={data.title}
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Content Requests', href: '/admin/content-requests' },
+          { label: data.contentRequestTitle, href: `/admin/content-requests/${data.contentRequestId}` },
+          { label: `GPT2 Draft v${data.versionNumber}` },
+        ]}
+        primaryAction={{
+          label: 'Layout & Assets',
+          href: `/admin/article-versions/${data.versionId}/layout-assets`,
+        }}
+        secondaryActions={[
+          {
+            label: 'Final Preview',
+            href: `/admin/article-versions/${data.versionId}/preview`,
+          },
+        ]}
+        statusChips={[
+          { label: `Version ${data.versionNumber}: ${data.versionStatus}`, tone: 'info' },
+          {
+            label: `Draft: ${data.draftStatus.replace('_', ' ')}`,
+            tone: gpt2Complete ? 'success' : 'warning',
+          },
+          data.layoutKeySnap
+            ? { label: `Layout: ${data.layoutKeySnap}`, tone: 'success' }
+            : { label: 'Layout: unassigned', tone: 'warning' },
+        ]}
+      />
 
-      {/* ── Page header ──────────────────────────────────────────────────── */}
+      {/* ── Additional context metadata ──────────────────────────────────── */}
       <div className="dr-header">
-        <div className="dr-header__main">
-          <h1 className="dr-title">Draft Review</h1>
-          <p className="dr-header__subtitle">{data.title}</p>
-        </div>
-
-        {/* Version & status badges */}
         <div className="dr-header__meta">
-          <span className={`dr-badge dr-badge--version-${data.versionStatus}`}>
-            Version {data.versionNumber} · {data.versionStatus}
-          </span>
-          <span className={`dr-badge dr-badge--draft-${data.draftStatus}`}>
-            Draft: {data.draftStatus.replace('_', ' ')}
-          </span>
-          {data.layoutKeySnap && (
-            <span className="dr-badge dr-badge--layout">
-              Layout: {data.layoutKeySnap}
-            </span>
-          )}
-          <span className="dr-header__date">
-            Version created {formatDateTime(data.createdAt)}
-          </span>
+          <span className="dr-header__date">Version created {formatDateTime(data.createdAt)}</span>
         </div>
 
         {/* Internal IDs — visible for ops reference */}
@@ -158,21 +170,23 @@ export default async function DraftReviewPage({ params }: PageProps) {
           </dl>
         </details>
 
-        <div className="dr-header__actions">
-          <Link
-            href={`/admin/article-versions/${data.versionId}/layout-assets`}
-            className="dr-header__layout-link"
-          >
-            Open Layout &amp; Assets
-          </Link>
-          <Link
-            href={`/admin/article-versions/${data.versionId}/preview`}
-            className="dr-header__layout-link"
-          >
-            Open Final Preview
-          </Link>
-        </div>
       </div>
+
+      <EditorialWorkflowHeader
+        currentStep="GPT2 Draft"
+        completionByStep={completionByStep}
+        nextAction={nextAction}
+        metaChips={[
+          { label: `Version: ${data.versionStatus}`, tone: 'info' },
+          {
+            label: `Draft: ${data.draftStatus.replace('_', ' ')}`,
+            tone: gpt2Complete ? 'success' : 'warning',
+          },
+          data.layoutKeySnap
+            ? { label: `Layout: ${data.layoutKeySnap}`, tone: 'success' }
+            : { label: 'Layout: unassigned', tone: 'warning' },
+        ]}
+      />
 
       {/* ── Draft review form (client component) ─────────────────────────── */}
       <DraftReviewForm data={data} />

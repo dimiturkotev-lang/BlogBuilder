@@ -39,6 +39,12 @@ import type {
 } from '@/lib/admin/request-detail'
 import { RunGpt1Button } from '../_components/RunGpt1Button'
 import { RunGpt2Button } from '../_components/RunGpt2Button'
+import {
+  EditorialWorkflowHeader,
+  type EditorialWorkflowNextAction,
+  type EditorialWorkflowStep,
+} from '../../_components/EditorialWorkflowHeader'
+import { AdminPageHeader, type AdminPageHeaderAction } from '../../_components/AdminPageHeader'
 
 // в”Ђв”Ђв”Ђ Route config в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -83,6 +89,98 @@ function pipelineStage(brief: BriefDetail | null, handoff: HandoffDetail | null)
   return `Brief (${brief.brief_status})`
 }
 
+function getCurrentStep(detail: ContentRequestDetail): EditorialWorkflowStep {
+  if (!detail.brief || detail.brief.brief_status !== 'ready' || !detail.handoff) {
+    return 'GPT1 Brief'
+  }
+  if (!detail.draft) return 'GPT2 Draft'
+  if (!detail.latestVersion) return 'Layout & Assets'
+
+  const approvalStatus = detail.latestVersion.final_approval_status
+  const publishStatus = detail.latestVersion.publish_job_status
+  if (publishStatus === 'completed') return 'Publish'
+  if (approvalStatus === 'approved') return 'Publish'
+  if (approvalStatus) return 'Approval'
+
+  return 'Layout & Assets'
+}
+
+function getCompletionByStep(detail: ContentRequestDetail): Partial<Record<EditorialWorkflowStep, boolean>> {
+  const gpt1Ready = Boolean(detail.brief && detail.brief.brief_status === 'ready' && detail.handoff)
+  const hasDraft = Boolean(detail.draft)
+  const hasVersion = Boolean(detail.latestVersion)
+  const hasApproval = Boolean(detail.latestVersion?.final_approval_status)
+  const approvalComplete = detail.latestVersion?.final_approval_status === 'approved'
+
+  return {
+    Request: true,
+    'GPT1 Brief': gpt1Ready,
+    'GPT2 Draft': hasDraft,
+    'Layout & Assets': hasVersion,
+    Preview: hasApproval,
+    Approval: approvalComplete,
+    Publish: detail.latestVersion?.publish_job_status === 'completed',
+  }
+}
+
+function getNextAction(detail: ContentRequestDetail): EditorialWorkflowNextAction {
+  const gpt1Ready = Boolean(detail.brief && detail.brief.brief_status === 'ready' && detail.handoff)
+
+  if (!detail.brief) {
+    return {
+      label: 'Run GPT1 Brief generation',
+      actionTarget: 'Use the "Run GPT1" button in the GPT 1 section below.',
+    }
+  }
+
+  if (!gpt1Ready) {
+    return {
+      label: 'Review and finalize GPT1 brief',
+      href: `/admin/content-requests/${detail.id}/brief`,
+    }
+  }
+
+  if (!detail.draft) {
+    return {
+      label: 'Run GPT2 Draft generation',
+      actionTarget: 'Use the "Run GPT2" button in the GPT 2 section below.',
+    }
+  }
+
+  if (!detail.latestVersion) {
+    return {
+      label: 'Open latest draft review',
+      href: `/admin/content-requests/${detail.id}/proofread`,
+    }
+  }
+
+  if (!detail.latestVersion.final_approval_status) {
+    return {
+      label: 'Assign layout and assets',
+      href: `/admin/article-versions/${detail.latestVersion.id}/layout-assets`,
+    }
+  }
+
+  if (detail.latestVersion.final_approval_status !== 'approved') {
+    return {
+      label: 'Open final preview for approval',
+      href: `/admin/article-versions/${detail.latestVersion.id}/preview`,
+    }
+  }
+
+  if (detail.latestVersion.publish_job_status !== 'completed') {
+    return {
+      label: 'Queue or monitor publish job',
+      href: '/admin/publish-jobs/validation',
+    }
+  }
+
+  return {
+    label: 'Review publish job history',
+    href: '/admin/publish-jobs',
+  }
+}
+
 // в”Ђв”Ђв”Ђ Page в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
 interface PageProps {
@@ -115,36 +213,46 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
   }
 
   const { detail } = result
+  const currentWorkflowStep = getCurrentStep(detail)
+  const completionByStep = getCompletionByStep(detail)
+  const nextAction = getNextAction(detail)
+  const primaryHeaderAction: AdminPageHeaderAction = 'href' in nextAction
+    ? { label: nextAction.label, href: nextAction.href }
+    : { label: nextAction.label, actionTarget: nextAction.actionTarget, tone: 'ghost' }
 
   return (
     <>
-      {/* в”Ђв”Ђ Breadcrumb в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */}
-      <nav className="detail-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/content-requests" className="detail-breadcrumb__link">
-          в†ђ Content Requests
-        </Link>
-      </nav>
+      <AdminPageHeader
+        title={detail.title}
+        description={`Created ${formatDate(detail.created_at)} · Updated ${formatDate(detail.updated_at)}`}
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Content Requests', href: '/admin/content-requests' },
+          { label: detail.title, href: `/admin/content-requests/${detail.id}` },
+          { label: 'Overview' },
+        ]}
+        primaryAction={primaryHeaderAction}
+        statusChips={[
+          { label: `Priority: ${PRIORITY_LABELS[detail.priority]}`, tone: 'info' },
+          { label: `Status: ${STATUS_LABELS[detail.status]}`, tone: 'info' },
+          { label: pipelineStage(detail.brief, detail.handoff), tone: 'warning' },
+        ]}
+      />
 
-      {/* в”Ђв”Ђ Page header в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */}
-      <div className="detail-header">
-        <div className="detail-header__main">
-          <h1 className="detail-title">{detail.title}</h1>
-          <div className="detail-header__badges">
-            <span className={`detail-badge detail-badge--priority-${detail.priority}`}>
-              {PRIORITY_LABELS[detail.priority]}
-            </span>
-            <span className={`detail-badge detail-badge--status-${detail.status}`}>
-              {STATUS_LABELS[detail.status]}
-            </span>
-            <span className="detail-badge detail-badge--pipeline">
-              {pipelineStage(detail.brief, detail.handoff)}
-            </span>
-          </div>
-        </div>
-        <p className="detail-header__meta">
-          Created {formatDate(detail.created_at)} В· Updated {formatDate(detail.updated_at)}
-        </p>
-      </div>
+      <EditorialWorkflowHeader
+        currentStep={currentWorkflowStep}
+        completionByStep={completionByStep}
+        nextAction={nextAction}
+        metaChips={[
+          { label: `Request: ${STATUS_LABELS[detail.status]}`, tone: 'info' },
+          detail.brief
+            ? { label: `Brief: ${detail.brief.brief_status}`, tone: 'success' }
+            : { label: 'Brief: not started', tone: 'warning' },
+          detail.draft
+            ? { label: `Draft: ${detail.draft.draft_status.replace('_', ' ')}`, tone: 'info' }
+            : { label: 'Draft: not started', tone: 'warning' },
+        ]}
+      />
 
       {/* в•ђв•ђ В§ 1: REQUEST DETAILS в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ */}
       <section className="detail-section">

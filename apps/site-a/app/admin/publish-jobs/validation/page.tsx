@@ -18,6 +18,7 @@ import {
   runReconcileRecentPublishedJobsAction,
   runScheduledPublishTickAction,
 } from '../../actions/run-publish-jobs'
+import { AdminPageHeader } from '../../_components/AdminPageHeader'
 
 export const dynamic = 'force-dynamic'
 
@@ -96,16 +97,20 @@ export default async function PublishValidationAdminPage({ searchParams }: PageP
 
   return (
     <section className="publish-validation">
-      <header className="publish-validation__header">
-        <h1>Phase 8 Site-A Publishing Validation</h1>
-        <p>
-          Internal signoff surface for end-to-end validation. This reuses existing publish runner,
-          scheduler automation tick, reconciliation, and manual remediation actions.
-        </p>
-        <p>
-          <Link href="/admin/publish-jobs">Open full publish operations view</Link>
-        </p>
-      </header>
+      <AdminPageHeader
+        title="Phase 8 Site-A Publishing Validation"
+        description="Internal signoff surface for end-to-end validation using existing publish runner, scheduler tick, reconciliation, and remediation actions."
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Publish Jobs', href: '/admin/publish-jobs' },
+          { label: 'Validation' },
+        ]}
+        primaryAction={{ label: 'Open Publish Operations', href: '/admin/publish-jobs' }}
+        statusChips={[
+          { label: `Selected job: ${selectedJobId || 'none'}`, tone: selectedJobId ? 'info' : 'warning' },
+          { label: 'Window: 24h', tone: 'neutral' },
+        ]}
+      />
 
       {feedbackOutcome ? (
         <div className={`publish-validation__feedback publish-validation__feedback--${feedbackOutcome}`}>

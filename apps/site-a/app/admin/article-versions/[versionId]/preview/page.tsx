@@ -4,6 +4,7 @@ import { ArticleRenderer } from '@shelly/rendering'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
 import { fetchFinalPreviewData } from '@/lib/admin/final-preview'
 import { FinalApprovalPanel } from './FinalApprovalPanel'
+import { AdminPageHeader } from '../../../_components/AdminPageHeader'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,29 +43,37 @@ export default async function FinalPreviewPage({ params }: PageProps) {
 
   return (
     <>
-      <nav className="fp-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/content-requests" className="fp-link">Content Requests</Link>
-        <span className="fp-sep" aria-hidden>&gt;</span>
-        <Link href={`/admin/content-requests/${context.contentRequestId}`} className="fp-link">
-          {context.contentRequestTitle}
-        </Link>
-        <span className="fp-sep" aria-hidden>&gt;</span>
-        <Link href={`/admin/article-versions/${context.versionId}/proofread`} className="fp-link">Draft Review</Link>
-        <span className="fp-sep" aria-hidden>&gt;</span>
-        <Link href={`/admin/article-versions/${context.versionId}/layout-assets`} className="fp-link">Layout and Assets</Link>
-        <span className="fp-sep" aria-hidden>&gt;</span>
-        <span className="fp-current">Final Preview</span>
-      </nav>
-
-      <header className="fp-header">
-        <h1 className="fp-title">Final Read-Only Preview</h1>
-        <p className="fp-meta">
-          {context.title} | Version {context.versionNumber} ({context.versionStatus}) | Draft status: {context.draftStatus}
-        </p>
-        <p className="fp-note">
-          This differs from GPT 2 draft review: that page is block-level readability review, while this page renders the selected layout and assigned slot assets via shared rendering.
-        </p>
-      </header>
+      <AdminPageHeader
+        title="Final Read-Only Preview"
+        description={
+          'This page renders the selected layout and assigned slot assets via shared rendering, while GPT2 draft review focuses on editable block content.'
+        }
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin' },
+          { label: 'Content Requests', href: '/admin/content-requests' },
+          { label: context.contentRequestTitle, href: `/admin/content-requests/${context.contentRequestId}` },
+          { label: 'GPT2 Draft', href: `/admin/article-versions/${context.versionId}/proofread` },
+          { label: 'Layout & Assets', href: `/admin/article-versions/${context.versionId}/layout-assets` },
+          { label: 'Preview' },
+        ]}
+        primaryAction={{
+          label: 'Open Layout & Assets',
+          href: `/admin/article-versions/${context.versionId}/layout-assets`,
+        }}
+        secondaryActions={[
+          {
+            label: 'Back to Draft Review',
+            href: `/admin/article-versions/${context.versionId}/proofread`,
+          },
+        ]}
+        statusChips={[
+          { label: `Version ${context.versionNumber}: ${context.versionStatus}`, tone: 'info' },
+          { label: `Draft: ${context.draftStatus.replace('_', ' ')}`, tone: 'info' },
+          context.finalApprovalStatus
+            ? { label: `Approval: ${context.finalApprovalStatus.replace('_', ' ')}`, tone: 'success' }
+            : { label: 'Approval: pending', tone: 'warning' },
+        ]}
+      />
 
       {issues.length > 0 && (
         <section className="fp-issues" aria-live="polite">
