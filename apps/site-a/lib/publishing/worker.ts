@@ -32,14 +32,16 @@ async function resolveSiteAPublisher(context: PublishJobDispatchContext) {
 export async function runSiteAPublishJobById(params: {
   jobId: string
   workerId?: string
+  actorId?: string | null
   claimTtlSeconds?: number
 }): Promise<PublishJobRunnerResult> {
-  const { jobId, workerId = 'site-a-publisher-worker', claimTtlSeconds = 300 } = params
+  const { jobId, workerId = 'site-a-publisher-worker', actorId = null, claimTtlSeconds = 300 } = params
 
   return runPublishJobById({
     supabase: makeClient(),
     jobId,
     workerId,
+    actorId,
     claimTtlSeconds,
     resolvePublisher: resolveSiteAPublisher,
     targetSiteDomain: siteConfig.domain,
@@ -48,14 +50,17 @@ export async function runSiteAPublishJobById(params: {
 
 export async function runNextSiteAPublishJob(params?: {
   workerId?: string
+  actorId?: string | null
   claimTtlSeconds?: number
 }): Promise<PublishJobRunnerResult> {
   const workerId = params?.workerId ?? 'site-a-publisher-worker'
+  const actorId = params?.actorId ?? null
   const claimTtlSeconds = params?.claimTtlSeconds ?? 300
 
   return runNextEligiblePublishJob({
     supabase: makeClient(),
     workerId,
+    actorId,
     claimTtlSeconds,
     resolvePublisher: resolveSiteAPublisher,
     targetSiteDomain: siteConfig.domain,

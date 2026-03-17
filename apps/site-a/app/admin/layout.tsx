@@ -48,6 +48,11 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
               Publish Jobs
             </Link>
           </li>
+          <li>
+            <Link href="/admin/publish-jobs/validation" className="admin-nav__link">
+              Publish Validation
+            </Link>
+          </li>
         </ul>
 
         {/* Sign-out — client component; clears session cookie and redirects to /admin/sign-in */}

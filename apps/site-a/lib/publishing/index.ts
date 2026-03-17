@@ -3,6 +3,10 @@ export { loadSiteAPublishContext } from './loader'
 export { runSiteAPublishJobById } from './worker'
 export { runNextSiteAPublishJob } from './worker'
 export {
+  reconcileSiteAPublishJobById,
+  reconcileRecentSiteAPublishedJobs,
+} from './reconciliation'
+export {
   resolveSiteAPublishAutomationConfig,
   runSiteAPublishAutomationTick,
   validateSiteAPublishAutomationRequest,
@@ -14,6 +18,13 @@ export type {
   SiteAPublishValidationIssue,
   SiteAPublishLoadedContext,
 } from './types'
+
+export type {
+  SiteAReconciliationOutcome,
+  SiteAReconciliationReasonCode,
+  SiteAPublishReconciliationResult,
+  SiteAPublishBatchReconciliationResult,
+} from './reconciliation'
 
 export type {
   SiteAPublishAutomationConfig,

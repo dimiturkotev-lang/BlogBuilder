@@ -10,6 +10,7 @@ import type {
 export interface PublishJobRunnerParams {
   supabase: SupabaseClient
   workerId: string
+  actorId?: string | null
   jobId?: string
   targetSiteDomain?: string
   claimTtlSeconds?: number
@@ -104,8 +105,9 @@ function asSiteTargetRow(data: unknown): PublishJobSiteTarget | null {
 async function writeAuditLog(params: {
   supabase: SupabaseClient
   event: PublishRunnerEvent
+  actorId?: string | null
 }): Promise<void> {
-  const { supabase, event } = params
+  const { supabase, event, actorId = null } = params
   if (!event.jobId) return
 
   await supabase
@@ -116,7 +118,7 @@ async function writeAuditLog(params: {
       log_level: event.type === 'publish_job_failed' ? 'error' : 'info',
       event_type: event.type,
       message: event.reason ?? event.type,
-      actor_id: null,
+      created_by: actorId,
       details: {
         worker_id: event.workerId,
         site_domain: event.siteDomain ?? null,
@@ -128,12 +130,13 @@ async function writeAuditLog(params: {
 async function emitEvent(params: {
   supabase: SupabaseClient
   event: PublishRunnerEvent
+  actorId?: string | null
   onEvent?: (event: PublishRunnerEvent) => Promise<void> | void
 }): Promise<void> {
-  const { supabase, event, onEvent } = params
+  const { supabase, event, actorId, onEvent } = params
 
   try {
-    await writeAuditLog({ supabase, event })
+    await writeAuditLog({ supabase, event, actorId })
   } catch {
     // Logging must not block publishing state transitions.
   }
@@ -222,6 +225,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
   const {
     supabase,
     workerId,
+    actorId,
     jobId,
     resolvePublisher,
     onEvent,
@@ -251,6 +255,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
         workerId,
         reason: claimRow.reason ?? 'claim_rejected',
       },
+      actorId,
     })
 
     return {
@@ -270,6 +275,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
       workerId,
       details: { attempt_count: claimedJob.attempt_count },
     },
+    actorId,
   })
 
   const siteTarget = await loadSiteTargetForJob({ supabase, job: claimedJob })
@@ -299,6 +305,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
         siteDomain: siteTarget.site.domain,
         reason: `No publisher registered for ${siteTarget.site.domain}`,
       },
+      actorId,
     })
 
     return {
@@ -318,6 +325,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
       workerId,
       siteDomain: siteTarget.site.domain,
     },
+    actorId,
   })
 
   const attemptStartedAt = claimedJob.last_attempted_at ?? new Date().toISOString()
@@ -363,6 +371,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
           provider_reference: output.provider_reference ?? null,
         },
       },
+      actorId,
     })
 
     return {
@@ -422,6 +431,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
           error_code: errorCode,
         },
       },
+      actorId,
     })
 
     return {
@@ -444,6 +454,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
       reason: errorMessage,
       details: { error_code: errorCode },
     },
+    actorId,
   })
 
   return {
