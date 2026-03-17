@@ -14,6 +14,9 @@ importers:
 
   apps/site-a:
     dependencies:
+      '@shelly/publishing':
+        specifier: workspace:*
+        version: link:../../packages/publishing
       '@shelly/rendering':
         specifier: workspace:*
         version: link:../../packages/rendering
@@ -114,6 +117,16 @@ importers:
       '@types/node':
         specifier: ^20.14.0
         version: 20.19.37
+      typescript:
+        specifier: ^5.4.5
+        version: 5.9.3
+
+  packages/publishing:
+    dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.99.0
+        version: 2.99.0
+    devDependencies:
       typescript:
         specifier: ^5.4.5
         version: 5.9.3

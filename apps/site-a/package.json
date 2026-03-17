@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@shelly/publishing": "workspace:*",
     "@shelly/rendering": "workspace:*",
     "@supabase/supabase-js": "^2.43.4",
     "next": "^15.2.4",
