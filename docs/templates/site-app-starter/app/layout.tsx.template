@@ -1,0 +1,53 @@
+import type { Metadata, Viewport } from 'next'
+import Link from 'next/link'
+import { buildSiteMetadata } from '@/lib/seo'
+import { siteConfig } from '@/lib/site-config'
+import './globals.css'
+
+export const metadata: Metadata = buildSiteMetadata()
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+}
+
+function themeStyles(): string {
+  const t = siteConfig.theme
+  return [
+    ':root {',
+    `  --shelly-color-primary:    ${t.colorPrimary};`,
+    `  --shelly-color-accent:     ${t.colorAccent};`,
+    `  --shelly-color-background: ${t.colorBackground};`,
+    `  --shelly-color-text:       ${t.colorText};`,
+    `  --shelly-color-surface:    ${t.colorSurface};`,
+    `  --shelly-color-border:     ${t.colorBorder};`,
+    `  --shelly-font-body:        ${t.fontBody};`,
+    `  --shelly-font-heading:     ${t.fontHeading};`,
+    `  --shelly-font-mono:        ${t.fontMono};`,
+    `  --shelly-content-max-width: ${t.contentMaxWidth};`,
+    '}',
+  ].join('\n')
+}
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang={siteConfig.seo.locale}>
+      <head>
+        <style dangerouslySetInnerHTML={{ __html: themeStyles() }} />
+      </head>
+      <body>
+        <header className="site-header">
+          <div className="container">
+            <a href="/" className="site-logo">{siteConfig.name}</a>
+            <nav className="site-nav" aria-label="Main navigation">
+              <Link href="/articles" className="site-nav__link">Articles</Link>
+            </nav>
+          </div>
+        </header>
+        <main className="site-main">
+          <div className="container">{children}</div>
+        </main>
+      </body>
+    </html>
+  )
+}

@@ -1,0 +1,31 @@
+:root {
+  --shelly-color-primary: #111827;
+  --shelly-color-accent: #2563eb;
+  --shelly-color-background: #ffffff;
+  --shelly-color-text: #111827;
+  --shelly-color-surface: #f8fafc;
+  --shelly-color-border: #e2e8f0;
+  --shelly-font-body: system-ui, -apple-system, sans-serif;
+  --shelly-font-heading: system-ui, -apple-system, sans-serif;
+  --shelly-font-mono: ui-monospace, "Cascadia Code", monospace;
+  --shelly-content-max-width: 760px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--shelly-color-background);
+  color: var(--shelly-color-text);
+  font-family: var(--shelly-font-body);
+}
+
+.container {
+  max-width: var(--shelly-content-max-width);
+  margin: 0 auto;
+  padding: 0 1rem;
+}

@@ -1,0 +1,47 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { ArticleCard } from '@shelly/rendering'
+import { getSiteArticleListing } from '@/lib/api'
+import { siteConfig } from '@/lib/site-config'
+
+export const revalidate = 60
+
+const PAGE_SIZE = 20
+
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: `Articles - ${siteConfig.name}`,
+    description: siteConfig.seo.description,
+  }
+}
+
+export default async function ArticlesPage() {
+  const listing = await getSiteArticleListing(PAGE_SIZE, 0)
+
+  if (!listing) {
+    return <p>Content is temporarily unavailable.</p>
+  }
+
+  if (listing.articles.length === 0) {
+    return (
+      <section>
+        <h1>Articles</h1>
+        <p>No articles have been published yet.</p>
+        <Link href="/">Back to home</Link>
+      </section>
+    )
+  }
+
+  return (
+    <section>
+      <h1>Articles</h1>
+      <ul role="list">
+        {listing.articles.map((article) => (
+          <li key={article.slug}>
+            <ArticleCard article={article} articlesPathPrefix={siteConfig.articlesPathPrefix} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

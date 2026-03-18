@@ -1,0 +1,32 @@
+import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import { getAllPublishedSlugs, getPublishedArticle } from '@/lib/api'
+import { buildArticleMetadata } from '@/lib/seo'
+import { ArticleContent } from '@/components/article/ArticleContent'
+
+export const revalidate = 60
+export const dynamicParams = false
+
+export async function generateStaticParams(): Promise<{ slug: string }[]> {
+  const slugs = await getAllPublishedSlugs()
+  return slugs.map((slug) => ({ slug }))
+}
+
+export async function generateMetadata(
+  { params }: { params: Promise<{ slug: string }> },
+): Promise<Metadata> {
+  const { slug } = await params
+  const payload = await getPublishedArticle(slug)
+  return buildArticleMetadata(payload)
+}
+
+export default async function ArticlePage(
+  { params }: { params: Promise<{ slug: string }> },
+) {
+  const { slug } = await params
+  const payload = await getPublishedArticle(slug)
+
+  if (!payload) notFound()
+
+  return <ArticleContent payload={payload} />
+}

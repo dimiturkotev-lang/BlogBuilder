@@ -1,0 +1,40 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { ArticleCard } from '@shelly/rendering'
+import { getSiteArticleListing } from '@/lib/api'
+import { siteConfig } from '@/lib/site-config'
+
+export const revalidate = 60
+
+const RECENT_LIMIT = 6
+
+export const metadata: Metadata = {
+  title: {
+    absolute: siteConfig.name,
+  },
+  description: siteConfig.seo.description,
+}
+
+export default async function HomePage() {
+  const listing = await getSiteArticleListing(RECENT_LIMIT, 0)
+
+  if (!listing) {
+    return <p>Content is temporarily unavailable.</p>
+  }
+
+  return (
+    <section>
+      <h1>Recent Articles</h1>
+      <ul role="list">
+        {listing.articles.map((article) => (
+          <li key={article.slug}>
+            <ArticleCard article={article} articlesPathPrefix={siteConfig.articlesPathPrefix} />
+          </li>
+        ))}
+      </ul>
+      {listing.total > RECENT_LIMIT && (
+        <Link href="/articles">View all articles</Link>
+      )}
+    </section>
+  )
+}

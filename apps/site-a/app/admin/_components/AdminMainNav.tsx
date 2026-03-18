@@ -12,6 +12,7 @@ const MAIN_NAV_ITEMS: AdminMainNavItem[] = [
   { label: 'Content Requests', href: '/admin/content-requests' },
   { label: 'Asset Library', href: '/admin/assets' },
   { label: 'Publish Jobs', href: '/admin/publish-jobs' },
+  { label: 'Site Health', href: '/admin/site-health' },
 ]
 
 function normalizePath(path: string): string {

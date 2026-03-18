@@ -1,0 +1,68 @@
+import type { Metadata } from 'next'
+import {
+  buildDefaultOgImages,
+  deriveArticleSeoFields,
+  type PublishedArticlePayload,
+} from '@shelly/rendering'
+import { siteConfig } from './site-config'
+
+export function buildSiteMetadata(): Metadata {
+  const ogImages = buildDefaultOgImages(siteConfig.seo.defaultOgImageUrl)
+
+  return {
+    title: {
+      default: siteConfig.name,
+      template: `%s | ${siteConfig.name}`,
+    },
+    description: siteConfig.seo.description,
+    metadataBase: new URL(`https://${siteConfig.domain}`),
+    openGraph: {
+      type: 'website',
+      siteName: siteConfig.name,
+      locale: siteConfig.seo.ogLocale,
+      ...(ogImages.length > 0 ? { images: ogImages } : {}),
+    },
+    twitter: {
+      card: siteConfig.seo.twitterCard,
+      site: siteConfig.seo.twitterSite ?? undefined,
+    },
+  }
+}
+
+export function buildArticleMetadata(payload: PublishedArticlePayload | null): Metadata {
+  if (!payload) {
+    return {
+      title: 'Article Not Found',
+      robots: { index: false, follow: false },
+    }
+  }
+
+  const seo = deriveArticleSeoFields(payload, {
+    defaultDescription: siteConfig.seo.description,
+    defaultOgImageUrl: siteConfig.seo.defaultOgImageUrl,
+  })
+
+  return {
+    title: seo.title,
+    description: seo.description,
+    keywords: seo.keywords,
+    alternates: { canonical: seo.canonicalUrl },
+    openGraph: {
+      type: 'article',
+      title: seo.title,
+      description: seo.description,
+      url: seo.canonicalUrl,
+      siteName: siteConfig.name,
+      locale: siteConfig.seo.ogLocale,
+      publishedTime: seo.publishedTime,
+      ...(seo.ogImages.length > 0 ? { images: seo.ogImages } : {}),
+    },
+    twitter: {
+      card: siteConfig.seo.twitterCard,
+      title: seo.title,
+      description: seo.description,
+      site: siteConfig.seo.twitterSite ?? undefined,
+      ...(seo.ogImages.length > 0 ? { images: [seo.ogImages[0].url] } : {}),
+    },
+  }
+}

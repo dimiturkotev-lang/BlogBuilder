@@ -1,0 +1,89 @@
+import 'server-only'
+
+import type {
+  ArticleListingResult,
+  PublishedArticlePayload,
+  RawArticleResponse,
+  RawAsset,
+  RawFound,
+} from '@shelly/rendering'
+import {
+  buildCanonicalArticleUrl,
+  buildPublishedArticlePayload,
+  isRawFound,
+} from '@shelly/rendering'
+import { siteConfig } from './site-config'
+import { supabaseServer } from './supabase'
+
+function resolvePublicUrl(asset: RawAsset): string | null {
+  if (!asset.storage_bucket || !asset.storage_path) return null
+  const { data } = supabaseServer.storage
+    .from(asset.storage_bucket)
+    .getPublicUrl(asset.storage_path)
+  return data?.publicUrl ?? null
+}
+
+function buildPublishedPayload(raw: RawFound): PublishedArticlePayload {
+  return buildPublishedArticlePayload({
+    raw,
+    siteDomain: siteConfig.domain,
+    articlesPathPrefix: siteConfig.articlesPathPrefix,
+    resolveAssetPublicUrl: resolvePublicUrl,
+  })
+}
+
+export async function getPublishedArticle(slug: string): Promise<PublishedArticlePayload | null> {
+  const { data, error } = await supabaseServer.rpc('get_published_article_raw', {
+    p_domain: siteConfig.domain,
+    p_slug: slug,
+  })
+  if (error) return null
+
+  const response = data as RawArticleResponse
+  if (!isRawFound(response)) return null
+  return buildPublishedPayload(response)
+}
+
+export async function getSiteArticleListing(
+  limit = 10,
+  offset = 0,
+): Promise<ArticleListingResult | null> {
+  const { data, error } = await supabaseServer.rpc('get_site_article_listing_raw', {
+    p_domain: siteConfig.domain,
+    p_limit: limit,
+    p_offset: offset,
+  })
+  if (error) return null
+
+  const raw = data as {
+    site: Record<string, unknown> | null
+    total: number
+    articles: Record<string, unknown>[]
+  }
+  if (!raw.site) return null
+
+  const articles = (raw.articles ?? []).map((article) => ({
+    ...article,
+    canonical_url:
+      (article['published_url'] as string | null) ??
+      buildCanonicalArticleUrl(
+        siteConfig.domain,
+        article['slug'] as string,
+        siteConfig.articlesPathPrefix,
+      ),
+  }))
+
+  return {
+    site: raw.site as unknown as ArticleListingResult['site'],
+    total: raw.total,
+    articles: articles as ArticleListingResult['articles'],
+  }
+}
+
+export async function getAllPublishedSlugs(): Promise<string[]> {
+  const { data, error } = await supabaseServer.rpc('get_all_published_slugs', {
+    p_domain: siteConfig.domain,
+  })
+  if (error) return []
+  return Array.isArray(data) ? (data as string[]) : []
+}

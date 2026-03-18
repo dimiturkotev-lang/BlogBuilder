@@ -1,0 +1,14 @@
+import type { PublishedArticlePayload } from '@shelly/rendering'
+import { ArticleRenderer } from '@shelly/rendering'
+
+interface ArticleContentProps {
+  payload: PublishedArticlePayload
+}
+
+export function ArticleContent({ payload }: ArticleContentProps) {
+  return (
+    <div className="site-__SITE_KEY__-article">
+      <ArticleRenderer payload={payload} />
+    </div>
+  )
+}
