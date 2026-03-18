@@ -68,6 +68,7 @@ export function FinalApprovalPanel(props: FinalApprovalPanelProps) {
   const latestApprovalStatus = result?.ok ? result.approval.status : props.finalApprovalStatus
   const latestApprovalAt = result?.ok ? result.approval.createdAt : props.finalApprovalAt
   const latestPublishJob = result?.ok ? result.publishJob : null
+  const latestPublishJobs = result?.ok ? result.publishJobs : []
 
   return (
     <section className="fp-approval" aria-live="polite">
@@ -166,9 +167,24 @@ export function FinalApprovalPanel(props: FinalApprovalPanelProps) {
         result.ok ? (
           <p className="fp-approval__message fp-approval__message--ok">
             {result.approval.status === 'approved'
-              ? result.publishJob?.alreadyExisted
-                ? `Approved. Existing publish job ${result.publishJob.id} is already ${result.publishJob.status}.`
-                : `Approved and queued. Publish job ${result.publishJob?.id ?? ''} is queued.`
+              ? (() => {
+                const createdCount = latestPublishJobs.filter((job) => !job.alreadyExisted).length
+                const reusedCount = latestPublishJobs.filter((job) => job.alreadyExisted).length
+
+                if (latestPublishJobs.length === 0) {
+                  return 'Approved, but no publish jobs were created because no targets were resolved.'
+                }
+
+                if (createdCount > 0 && reusedCount > 0) {
+                  return `Approved. Queued ${createdCount} new site job(s) and reused ${reusedCount} existing job(s).`
+                }
+
+                if (createdCount > 0) {
+                  return `Approved and queued ${createdCount} site publish job(s).`
+                }
+
+                return `Approved. Reused ${reusedCount} existing site publish job(s).`
+              })()
               : result.approval.status === 'revision_requested'
                 ? 'Revision requested. Draft returned to revision-needed state. No publish job was created.'
                 : 'Draft rejected. No publish job was created.'}

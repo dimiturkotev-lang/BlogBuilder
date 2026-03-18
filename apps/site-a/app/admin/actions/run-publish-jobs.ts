@@ -1,6 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
+import { isRedirectError } from 'next/dist/client/components/redirect-error'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@supabase/supabase-js'
 import { AdminAuthError, requireAdminSession } from '@/lib/admin/require-admin-session'
@@ -222,6 +223,10 @@ export async function runPublishJobByIdAction(formData: FormData): Promise<void>
       finalStatus: snapshot?.job_status ?? null,
     }))
   } catch (error) {
+    if (isRedirectError(error)) {
+      throw error
+    }
+
     const message = error instanceof Error ? toShort(error.message) ?? undefined : 'Unexpected run error.'
     redirect(buildRedirectUrl({
       returnTo,

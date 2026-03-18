@@ -40,11 +40,83 @@ import type {
 
 import {
   isRawFound,
+  isPublishedPayload,
   buildCanonicalArticleUrl,
   buildPublishedArticlePayload,
 } from '@shelly/rendering'
 import { supabaseServer } from './supabase'
 import { siteConfig }    from './site-config'
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+function hasUsableSlots(content: Record<string, unknown>): boolean {
+  const slots = content['slots']
+  return Boolean(slots && typeof slots === 'object' && !Array.isArray(slots))
+}
+
+function resolveSlugFromContent(content: Record<string, unknown>): string {
+  const article = asObject(content['article'])
+  const slug = article?.['slug']
+  return typeof slug === 'string' && slug.trim().length > 0 ? slug : ''
+}
+
+function toDeliveryEnvelope(raw: RawFound, slug: string): Record<string, unknown> {
+  return {
+    publish_job_id: raw.delivery.publish_job_id,
+    published_at: raw.delivery.published_at,
+    canonical_url:
+      raw.delivery.published_url ??
+      buildCanonicalArticleUrl(siteConfig.domain, slug, siteConfig.articlesPathPrefix),
+    publish_mode: raw.delivery.publish_mode,
+  }
+}
+
+function mergeSnapshotWithRuntimeContext(params: {
+  snapshotRenderPayload: Record<string, unknown>
+  raw: RawFound
+}): PublishedArticlePayload | null {
+  const { snapshotRenderPayload, raw } = params
+  const merged = {
+    ...snapshotRenderPayload,
+    delivery: toDeliveryEnvelope(raw, resolveSlugFromContent(snapshotRenderPayload)),
+    site: raw.site,
+  }
+
+  return isPublishedPayload(merged) ? merged : null
+}
+
+async function loadSnapshotRenderPayload(
+  slug: string,
+  raw: RawFound,
+): Promise<PublishedArticlePayload | null> {
+  const { data, error } = await supabaseServer
+    .from('site_a_published_pages')
+    .select('publish_payload, published_at')
+    .eq('site_id', raw.site.site_id)
+    .eq('slug', slug)
+    .order('published_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (error) {
+    console.error('[getPublishedArticle] Snapshot fallback query error:', error.message, { slug })
+    return null
+  }
+
+  const publishPayload = asObject(data?.publish_payload)
+  const snapshotRenderPayload = asObject(publishPayload?.['render_payload'])
+  if (!snapshotRenderPayload || !hasUsableSlots(snapshotRenderPayload)) {
+    return null
+  }
+
+  return mergeSnapshotWithRuntimeContext({
+    snapshotRenderPayload,
+    raw,
+  })
+}
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -100,6 +172,14 @@ export async function getPublishedArticle(
   const response = data as RawArticleResponse
   if (!isRawFound(response)) {
     return null
+  }
+
+  const content = asObject(response.content)
+  if (content && !hasUsableSlots(content)) {
+    const fallbackPayload = await loadSnapshotRenderPayload(slug, response)
+    if (fallbackPayload) {
+      return fallbackPayload
+    }
   }
 
   return buildPublishedPayload(response)

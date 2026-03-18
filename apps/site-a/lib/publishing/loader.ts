@@ -31,13 +31,22 @@ interface PublishJobDbRow {
 interface SiteTargetRow {
   id: string
   target_locale: string | null
-  sites: Array<{
-    id: string
-    slug: string
-    name: string | null
-    domain: string
-    default_locale: string
-  }>
+  sites:
+    | {
+        id: string
+        slug: string
+        name: string | null
+        domain: string
+        default_locale: string
+      }
+    | Array<{
+        id: string
+        slug: string
+        name: string | null
+        domain: string
+        default_locale: string
+      }>
+    | null
 }
 
 interface DraftRow {
@@ -179,6 +188,89 @@ function remapLegacySlotKey(slotKey: string, slotDefinitions: SlotDefinition[]):
   return slotKey
 }
 
+function hasNarrativeSlots(slotDefinitions: SlotDefinition[]): boolean {
+  const keys = new Set(slotDefinitions.map((slot) => slot.slot_key))
+  return keys.has('intro') && keys.has('body') && keys.has('conclusion')
+}
+
+function blockTextForSectionHeuristics(block: BlockPayload): string {
+  const data = asObject(block.data)
+  const text = asString(data?.text)
+  const html = asString(data?.html)
+  if (text) return text.toLowerCase()
+  if (!html) return ''
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function distributeLegacyMainNarrativeBlocks(params: {
+  blocks: BlockPayload[]
+  slotDefinitions: SlotDefinition[]
+}): BlockPayload[] {
+  const { blocks, slotDefinitions } = params
+
+  if (!hasNarrativeSlots(slotDefinitions)) {
+    return blocks
+  }
+
+  const hasLegacyMain = blocks.some((block) => block.slot === 'main')
+  if (!hasLegacyMain) {
+    return blocks
+  }
+
+  const hasExplicitNarrativeSlots = blocks.some((block) => block.slot === 'intro' || block.slot === 'conclusion')
+  if (hasExplicitNarrativeSlots) {
+    return blocks
+  }
+
+  let section: 'intro' | 'body' | 'conclusion' = 'intro'
+
+  const mapped = blocks.map((block, idx) => {
+    if (block.slot !== 'main') return block
+
+    if (block.type === 'heading') {
+      const text = blockTextForSectionHeuristics(block)
+
+      if (/(^|\b)(conclusion|summary|final\s+thought|takeaway|verdict|recommendation)(\b|$)/i.test(text)) {
+        section = 'conclusion'
+      } else if (/(^|\b)(intro|introduction|overview)(\b|$)/i.test(text)) {
+        section = 'intro'
+      } else if (section === 'intro' && idx > 0) {
+        section = 'body'
+      }
+    }
+
+    return {
+      ...block,
+      slot: section,
+    }
+  })
+
+  const narrativeIndexes = mapped
+    .map((block, idx) => ({ block, idx }))
+    .filter(({ block }) => block.slot === 'intro' || block.slot === 'body' || block.slot === 'conclusion')
+
+  const hasIntro = narrativeIndexes.some(({ block }) => block.slot === 'intro')
+  const hasBody = narrativeIndexes.some(({ block }) => block.slot === 'body')
+  const hasConclusion = narrativeIndexes.some(({ block }) => block.slot === 'conclusion')
+
+  if (!hasIntro && narrativeIndexes.length > 0) {
+    const first = narrativeIndexes[0]
+    mapped[first.idx] = { ...mapped[first.idx], slot: 'intro' }
+  }
+
+  if (!hasBody && narrativeIndexes.length > 1) {
+    const middle = narrativeIndexes[Math.floor((narrativeIndexes.length - 1) / 2)]
+    mapped[middle.idx] = { ...mapped[middle.idx], slot: 'body' }
+  }
+
+  if (!hasConclusion && narrativeIndexes.length > 1) {
+    const last = narrativeIndexes[narrativeIndexes.length - 1]
+    mapped[last.idx] = { ...mapped[last.idx], slot: 'conclusion' }
+  }
+
+  return mapped
+}
+
 function slotAllowsBlockType(slot: SlotDefinition, blockType: BlockPayload['type']): boolean {
   const allowed = slot.slot_config?.allowed_block_types
 
@@ -199,9 +291,13 @@ function buildAssignments(params: {
   assetsById: Map<string, ResolvedAsset>
 }): Record<string, SlotAssignment[]> {
   const { versionId, slotDefinitions, blocks, slotAssetSelectionBySlot, assetsById } = params
+  const normalizedBlocks = distributeLegacyMainNarrativeBlocks({
+    blocks,
+    slotDefinitions,
+  })
 
   const bySlot = new Map<string, BlockPayload[]>()
-  for (const block of blocks) {
+  for (const block of normalizedBlocks) {
     const mappedSlotKey = remapLegacySlotKey(block.slot, slotDefinitions)
     const slotBlocks = bySlot.get(mappedSlotKey) ?? []
     slotBlocks.push({ ...block, slot: mappedSlotKey })
@@ -446,7 +542,10 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
   }
 
   const siteTarget = targetResult.data as SiteTargetRow
-  const site = siteTarget.sites[0] ?? null
+  const site = Array.isArray(siteTarget.sites)
+    ? (siteTarget.sites[0] ?? null)
+    : siteTarget.sites
+
   if (!site) {
     throw new Error(`Target site for publish job ${jobId} could not be resolved.`)
   }

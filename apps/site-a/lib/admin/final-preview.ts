@@ -186,6 +186,89 @@ function remapLegacySlotKey(slotKey: string, slotDefinitions: SlotDefinition[]):
   return slotKey
 }
 
+function hasNarrativeSlots(slotDefinitions: SlotDefinition[]): boolean {
+  const keys = new Set(slotDefinitions.map((slot) => slot.slot_key))
+  return keys.has('intro') && keys.has('body') && keys.has('conclusion')
+}
+
+function blockTextForSectionHeuristics(block: BlockPayload): string {
+  const data = asObject(block.data)
+  const text = asString(data?.text)
+  const html = asString(data?.html)
+  if (text) return text.toLowerCase()
+  if (!html) return ''
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function distributeLegacyMainNarrativeBlocks(params: {
+  blocks: BlockPayload[]
+  slotDefinitions: SlotDefinition[]
+}): BlockPayload[] {
+  const { blocks, slotDefinitions } = params
+
+  if (!hasNarrativeSlots(slotDefinitions)) {
+    return blocks
+  }
+
+  const hasLegacyMain = blocks.some((block) => block.slot === 'main')
+  if (!hasLegacyMain) {
+    return blocks
+  }
+
+  const hasExplicitNarrativeSlots = blocks.some((block) => block.slot === 'intro' || block.slot === 'conclusion')
+  if (hasExplicitNarrativeSlots) {
+    return blocks
+  }
+
+  let section: 'intro' | 'body' | 'conclusion' = 'intro'
+
+  const mapped = blocks.map((block, idx) => {
+    if (block.slot !== 'main') return block
+
+    if (block.type === 'heading') {
+      const text = blockTextForSectionHeuristics(block)
+
+      if (/(^|\b)(conclusion|summary|final\s+thought|takeaway|verdict|recommendation)(\b|$)/i.test(text)) {
+        section = 'conclusion'
+      } else if (/(^|\b)(intro|introduction|overview)(\b|$)/i.test(text)) {
+        section = 'intro'
+      } else if (section === 'intro' && idx > 0) {
+        section = 'body'
+      }
+    }
+
+    return {
+      ...block,
+      slot: section,
+    }
+  })
+
+  const narrativeIndexes = mapped
+    .map((block, idx) => ({ block, idx }))
+    .filter(({ block }) => block.slot === 'intro' || block.slot === 'body' || block.slot === 'conclusion')
+
+  const hasIntro = narrativeIndexes.some(({ block }) => block.slot === 'intro')
+  const hasBody = narrativeIndexes.some(({ block }) => block.slot === 'body')
+  const hasConclusion = narrativeIndexes.some(({ block }) => block.slot === 'conclusion')
+
+  if (!hasIntro && narrativeIndexes.length > 0) {
+    const first = narrativeIndexes[0]
+    mapped[first.idx] = { ...mapped[first.idx], slot: 'intro' }
+  }
+
+  if (!hasBody && narrativeIndexes.length > 1) {
+    const middle = narrativeIndexes[Math.floor((narrativeIndexes.length - 1) / 2)]
+    mapped[middle.idx] = { ...mapped[middle.idx], slot: 'body' }
+  }
+
+  if (!hasConclusion && narrativeIndexes.length > 1) {
+    const last = narrativeIndexes[narrativeIndexes.length - 1]
+    mapped[last.idx] = { ...mapped[last.idx], slot: 'conclusion' }
+  }
+
+  return mapped
+}
+
 function collectImageAssetIds(blocks: BlockPayload[]): string[] {
   const ids = new Set<string>()
 
@@ -239,9 +322,13 @@ function buildAssignments(params: {
   assetsById: Map<string, ResolvedAsset>
 }): Record<string, SlotAssignment[]> {
   const { versionId, slotDefinitions, blocks, slotAssetSelectionBySlot, assetsById } = params
+  const normalizedBlocks = distributeLegacyMainNarrativeBlocks({
+    blocks,
+    slotDefinitions,
+  })
 
   const bySlot = new Map<string, BlockPayload[]>()
-  for (const block of blocks) {
+  for (const block of normalizedBlocks) {
     const mappedSlotKey = remapLegacySlotKey(block.slot, slotDefinitions)
     const slotBlocks = bySlot.get(mappedSlotKey) ?? []
     slotBlocks.push({ ...block, slot: mappedSlotKey })
@@ -302,7 +389,7 @@ function buildAssignments(params: {
   // in the selected layout, append them to a primary content slot so the final
   // read-only preview still contains all draft text.
   const knownSlotKeys = new Set(slotDefinitions.map((slot) => slot.slot_key))
-  const unmappedBlocks = blocks
+  const unmappedBlocks = normalizedBlocks
     .filter((block) => !knownSlotKeys.has(block.slot))
     .slice()
     .sort((a, b) => a.order - b.order)
@@ -378,7 +465,7 @@ function buildReadinessIssues(params: {
 
   const knownSlotKeys = new Set(slotDefinitions.map((slot) => slot.slot_key))
   const unmappedReassignedSlotKeys = Array.from(new Set(
-    blocks
+    slotsToCheckForUnmapped(blocks, slotDefinitions)
       .filter((block) => {
         const mappedSlotKey = remapLegacySlotKey(block.slot, slotDefinitions)
         return !knownSlotKeys.has(mappedSlotKey) && block.type !== 'image'
@@ -395,6 +482,13 @@ function buildReadinessIssues(params: {
   }
 
   return issues
+}
+
+function slotsToCheckForUnmapped(blocks: BlockPayload[], slotDefinitions: SlotDefinition[]): BlockPayload[] {
+  return distributeLegacyMainNarrativeBlocks({
+    blocks,
+    slotDefinitions,
+  })
 }
 
 /**

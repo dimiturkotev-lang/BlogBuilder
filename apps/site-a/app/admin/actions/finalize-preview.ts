@@ -21,21 +21,39 @@ export type FinalizePreviewResult =
         status: 'approved' | 'revision_requested' | 'rejected'
         createdAt: string
       }
+      publishJobs: PublishJobResultRow[]
       publishJob: {
         id: string
-        status: 'queued' | 'running'
+        status: PublishJobStatus
         createdAt: string
         alreadyExisted: boolean
       } | null
     }
   | { ok: false; phase: 'auth' | 'validation' | 'db'; error: string }
 
-type PublishJobActionResult = {
+type PublishJobStatus =
+  | 'queued'
+  | 'running'
+  | 'processing'
+  | 'retry_scheduled'
+  | 'published'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'canceled'
+  | 'skipped'
+
+interface PublishJobResultRow {
+  siteDomain: string
+  siteSlug: string
+  targetId: string
   id: string
-  status: 'queued' | 'running'
+  status: PublishJobStatus
   createdAt: string
   alreadyExisted: boolean
-} | null
+}
+
+type PublishJobActionResult = PublishJobResultRow | null
 
 interface VersionRow {
   id: string
@@ -47,19 +65,30 @@ interface DraftRow {
   content_request_id: string
 }
 
-interface SiteRow {
-  id: string
-  default_locale: string | null
-}
-
 interface TargetRow {
   id: string
+  site_id: string
+  target_locale: string | null
+  sites: Array<{
+    slug: string
+    domain: string
+  }> | null
 }
 
 interface ExistingQueueRow {
   id: string
-  job_status: 'queued' | 'running'
+  job_status: PublishJobStatus
   created_at: string
+}
+
+function orderTargetsDeterministically(targets: TargetRow[]): TargetRow[] {
+  return [...targets].sort((a, b) => {
+    const domainA = (a.sites?.[0]?.domain ?? '').toLowerCase()
+    const domainB = (b.sites?.[0]?.domain ?? '').toLowerCase()
+    if (domainA < domainB) return -1
+    if (domainA > domainB) return 1
+    return a.id.localeCompare(b.id)
+  })
 }
 
 function makeClient() {
@@ -200,93 +229,67 @@ export async function finalizePreviewDecision(
   }
 
   let publishJob: PublishJobActionResult = null
+  let publishJobs: PublishJobResultRow[] = []
 
   if (approvalStatus === 'approved') {
-    const siteResult = await supabase
-      .from('sites')
-      .select('id, default_locale')
-      .eq('domain', siteConfig.domain)
-      .single<SiteRow>()
-
-    if (siteResult.error || !siteResult.data) {
-      return {
-        ok: false,
-        phase: 'db',
-        error: `Failed to resolve current site for queueing: ${siteResult.error?.message ?? 'Unknown error.'}`,
-      }
-    }
-
-    const siteId = siteResult.data.id
-
-    let { data: targetRow, error: targetError } = await supabase
+    const { data: targetRows, error: targetError } = await supabase
       .from('content_request_targets')
-      .select('id')
+      .select('id, site_id, target_locale, sites!inner(slug, domain)')
       .eq('content_request_id', contentRequestId)
-      .eq('site_id', siteId)
-      .maybeSingle<TargetRow>()
+      .order('created_at', { ascending: true })
 
     if (targetError) {
       return {
         ok: false,
         phase: 'db',
-        error: `Failed to resolve publish target: ${targetError.message}`,
+        error: `Failed to resolve publish targets: ${targetError.message}`,
       }
     }
 
-    if (!targetRow) {
-      // Backfill missing site target so legacy requests can still queue publish
-      // from preview without requiring a separate manual admin step.
-      const { data: insertedTargets, error: insertTargetError } = await supabase
-        .from('content_request_targets')
-        .insert({
-          content_request_id: contentRequestId,
-          site_id: siteId,
-          target_locale: siteResult.data.default_locale ?? null,
-          target_status: 'pending',
-        })
-        .select('id')
-        .limit(1)
+    const resolvedTargets = orderTargetsDeterministically((targetRows ?? []) as TargetRow[])
 
-      if (insertTargetError || !insertedTargets?.[0]) {
-        return {
-          ok: false,
-          phase: 'db',
-          error: `Failed to create missing publish target: ${insertTargetError?.message ?? 'Unknown error.'}`,
-        }
-      }
-
-      targetRow = insertedTargets[0] as TargetRow
-    }
-
-    const { data: queuedRows, error: queuedLookupError } = await supabase
-      .from('publish_jobs')
-      .select('id, job_status, created_at')
-      .eq('article_draft_id', draftId)
-      .eq('article_version_id', versionId)
-      .eq('content_request_target_id', targetRow.id)
-      .in('job_status', ['queued', 'running'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-
-    if (queuedLookupError) {
+    if (resolvedTargets.length === 0) {
       return {
         ok: false,
         phase: 'db',
-        error: `Failed to check existing publish queue: ${queuedLookupError.message}`,
+        error: 'Approval saved, but no content request targets are configured for publish queueing.',
       }
     }
 
-    const existing = (queuedRows?.[0] ?? null) as ExistingQueueRow | null
-    if (existing) {
-      publishJob = {
-        id: existing.id,
-        status: existing.job_status,
-        createdAt: existing.created_at,
-        alreadyExisted: true,
+    for (const targetRow of resolvedTargets) {
+      const { data: existingRows, error: existingLookupError } = await supabase
+        .from('publish_jobs')
+        .select('id, job_status, created_at')
+        .eq('article_draft_id', draftId)
+        .eq('article_version_id', versionId)
+        .eq('content_request_target_id', targetRow.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+
+      if (existingLookupError) {
+        return {
+          ok: false,
+          phase: 'db',
+          error: `Failed to check existing publish queue for ${targetRow.sites?.[0]?.domain ?? targetRow.id}: ${existingLookupError.message}`,
+        }
       }
-    } else {
-      // Publish job creation happens here. Actual publishing automation will
-      // attach to queued publish_jobs rows in a later phase.
+
+      const existing = (existingRows?.[0] ?? null) as ExistingQueueRow | null
+      if (existing) {
+        publishJobs.push({
+          siteDomain: targetRow.sites?.[0]?.domain ?? 'unknown',
+          siteSlug: targetRow.sites?.[0]?.slug ?? 'unknown',
+          targetId: targetRow.id,
+          id: existing.id,
+          status: existing.job_status,
+          createdAt: existing.created_at,
+          alreadyExisted: true,
+        })
+        continue
+      }
+
+      // Publish job creation happens here. Actual publishing automation attaches
+      // to queued publish_jobs rows and claims them per-site.
       const { data: insertedRows, error: insertJobError } = await supabase
         .from('publish_jobs')
         .insert({
@@ -301,21 +304,55 @@ export async function finalizePreviewDecision(
         .limit(1)
 
       if (insertJobError || !insertedRows?.[0]) {
+        // Race-safe fallback: if a concurrent request inserted first, reuse it.
+        if (insertJobError?.code === '23505') {
+          const { data: conflictRows, error: conflictLookupError } = await supabase
+            .from('publish_jobs')
+            .select('id, job_status, created_at')
+            .eq('article_draft_id', draftId)
+            .eq('article_version_id', versionId)
+            .eq('content_request_target_id', targetRow.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+
+          if (!conflictLookupError && conflictRows?.[0]) {
+            const conflictRow = conflictRows[0] as ExistingQueueRow
+            publishJobs.push({
+              siteDomain: targetRow.sites?.[0]?.domain ?? 'unknown',
+              siteSlug: targetRow.sites?.[0]?.slug ?? 'unknown',
+              targetId: targetRow.id,
+              id: conflictRow.id,
+              status: conflictRow.job_status,
+              createdAt: conflictRow.created_at,
+              alreadyExisted: true,
+            })
+            continue
+          }
+        }
+
         return {
           ok: false,
           phase: 'db',
-          error: `Approval saved, but publish queue creation failed: ${insertJobError?.message ?? 'Unknown error.'}`,
+          error: `Approval saved, but publish queue creation failed for ${targetRow.sites?.[0]?.domain ?? targetRow.id}: ${insertJobError?.message ?? 'Unknown error.'}`,
         }
       }
 
       const row = insertedRows[0] as ExistingQueueRow
-      publishJob = {
+      publishJobs.push({
+        siteDomain: targetRow.sites?.[0]?.domain ?? 'unknown',
+        siteSlug: targetRow.sites?.[0]?.slug ?? 'unknown',
+        targetId: targetRow.id,
         id: row.id,
         status: row.job_status,
         createdAt: row.created_at,
         alreadyExisted: false,
-      }
+      })
     }
+
+    publishJob =
+      publishJobs.find((job) => job.siteDomain === siteConfig.domain)
+      ?? publishJobs[0]
+      ?? null
   }
 
   revalidatePath(`/admin/article-versions/${versionId}/preview`)
@@ -330,6 +367,7 @@ export async function finalizePreviewDecision(
       status: approvalStatus,
       createdAt: nowIso,
     },
+    publishJobs,
     publishJob,
   }
 }

@@ -108,9 +108,15 @@ export function buildPublishedArticlePayload(
 
   const article = enrichedContent['article'] as Record<string, unknown> | undefined
   const articleSlug = asString(article?.['slug']) ?? ''
+  const rawSlots = enrichedContent['slots']
+  const normalizedSlots =
+    rawSlots && typeof rawSlots === 'object' && !Array.isArray(rawSlots)
+      ? (rawSlots as Record<string, unknown>)
+      : {}
 
   return {
     ...enrichedContent,
+    slots: normalizedSlots,
     delivery: {
       publish_job_id: raw.delivery.publish_job_id,
       published_at: raw.delivery.published_at,

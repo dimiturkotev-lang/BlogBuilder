@@ -98,18 +98,32 @@ function asSiteTargetRow(data: unknown): PublishJobSiteTarget | null {
   const row = data[0] as {
     content_request_target_id: string
     target_locale: string | null
-    sites: Array<{
-      id: string
-      site_key?: string | null
-      slug: string
-      name: string | null
-      domain: string
-      default_locale: string
-      capabilities?: unknown
-    }>
+    sites:
+      | {
+          id: string
+          site_key?: string | null
+          slug: string
+          name: string | null
+          domain: string
+          default_locale: string
+          capabilities?: unknown
+        }
+      | Array<{
+          id: string
+          site_key?: string | null
+          slug: string
+          name: string | null
+          domain: string
+          default_locale: string
+          capabilities?: unknown
+        }>
+      | null
   }
 
-  const site = row.sites?.[0]
+  const site = Array.isArray(row.sites)
+    ? row.sites[0]
+    : row.sites
+
   if (!site) return null
 
   return {
@@ -170,7 +184,7 @@ async function loadSiteTargetForJob(params: {
 
   const targetResult = await supabase
     .from('content_request_targets')
-    .select('id, target_locale, sites!inner(id, site_key, slug, name, domain, default_locale, capabilities)')
+    .select('id, target_locale, sites!inner(id, slug, name, domain, default_locale, capabilities)')
     .eq('id', job.content_request_target_id)
     .limit(1)
 
@@ -298,7 +312,45 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
     actorId,
   })
 
-  const siteTarget = await loadSiteTargetForJob({ supabase, job: claimedJob })
+  let siteTarget: PublishJobSiteTarget
+  try {
+    siteTarget = await loadSiteTargetForJob({ supabase, job: claimedJob })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Failed to resolve site target for publish job.'
+    const retryRpc = await supabase.rpc('rpc_publish_job_retry', {
+      p_job_id: claimedJob.id,
+      p_worker_id: workerId,
+      p_error_code: 'SITE_TARGET_LOOKUP_FAILED',
+      p_error_message: reason,
+      p_next_retry_at: null,
+      p_force_failed: true,
+    })
+
+    if (retryRpc.error) {
+      throw new Error(`Failed to mark publish job ${claimedJob.id} as failed after site-target lookup error: ${retryRpc.error.message}`)
+    }
+
+    await emitEvent({
+      supabase,
+      onEvent,
+      event: {
+        type: 'publish_job_failed',
+        jobId: claimedJob.id,
+        workerId,
+        reason,
+        details: { error_code: 'SITE_TARGET_LOOKUP_FAILED' },
+      },
+      actorId,
+    })
+
+    return {
+      outcome: 'failed',
+      jobId: claimedJob.id,
+      reason,
+      siteDomain: 'unknown',
+    }
+  }
+
   const dispatchContext = { job: claimedJob, siteTarget }
   const resolvedSiteContext = resolveSiteContext
     ? await resolveSiteContext(dispatchContext)
