@@ -1,8 +1,10 @@
 import type {
   PublishJobDispatchContext,
+  PublishResolvedSiteContext,
   PublishSiteRegistration,
   PublisherHandler,
 } from './types.js'
+import { normalizePublishSiteCapabilities } from './site-capabilities.js'
 
 interface SiteLookupKey {
   key: string
@@ -108,6 +110,20 @@ export class SitePublisherRegistry {
     const registration = this.resolveSiteRegistration(context)
     return registration?.publisher ?? null
   }
+
+  resolveSiteCapabilities(context: PublishJobDispatchContext) {
+    const registration = this.resolveSiteRegistration(context)
+    return normalizePublishSiteCapabilities(registration?.config?.capabilities)
+  }
+
+  async resolveSiteContext(context: PublishJobDispatchContext): Promise<PublishResolvedSiteContext> {
+    const registration = this.resolveSiteRegistration(context)
+
+    return {
+      registration,
+      capabilities: normalizePublishSiteCapabilities(registration?.config?.capabilities),
+    }
+  }
 }
 
 export function createSitePublisherRegistry(
@@ -125,5 +141,11 @@ export function createSitePublisherRegistry(
 export function createRegistryPublisherResolver(registry: SitePublisherRegistry) {
   return async (context: PublishJobDispatchContext): Promise<PublisherHandler | null> => {
     return registry.resolvePublisher(context)
+  }
+}
+
+export function createRegistrySiteContextResolver(registry: SitePublisherRegistry) {
+  return async (context: PublishJobDispatchContext): Promise<PublishResolvedSiteContext> => {
+    return registry.resolveSiteContext(context)
   }
 }

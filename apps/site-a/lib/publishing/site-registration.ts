@@ -4,11 +4,9 @@ import type { PublishSiteRegistration } from '@shelly/publishing'
 import { publishWithSiteAAdapter } from './publisher'
 import { siteConfig } from '@/lib/site-config'
 
-const SITE_A_KEY = 'site-a'
-
 export const siteAPublishRegistration: PublishSiteRegistration = {
-  siteKey: SITE_A_KEY,
-  siteSlug: SITE_A_KEY,
+  siteKey: siteConfig.siteKey,
+  siteSlug: siteConfig.siteKey,
   siteDomain: siteConfig.domain,
   publisher: publishWithSiteAAdapter,
   config: {
@@ -18,5 +16,6 @@ export const siteAPublishRegistration: PublishSiteRegistration = {
     routing: {
       articlesPathPrefix: siteConfig.articlesPathPrefix,
     },
+    capabilities: siteConfig.publishCapabilities,
   },
 }

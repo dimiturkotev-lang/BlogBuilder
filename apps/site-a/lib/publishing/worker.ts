@@ -8,9 +8,11 @@ import {
 } from '@shelly/publishing/runner'
 import {
   createRegistryPublisherResolver,
+  createRegistrySiteContextResolver,
   createSitePublisherRegistry,
 } from '@shelly/publishing/registry'
 import { siteAPublishRegistration } from './site-registration'
+import { siteConfig } from '@/lib/site-config'
 
 function makeClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -25,6 +27,10 @@ function makeClient() {
 
 const sitePublisherRegistry = createSitePublisherRegistry([siteAPublishRegistration])
 const resolveRegisteredPublisher = createRegistryPublisherResolver(sitePublisherRegistry)
+const resolveRegisteredSiteContext = createRegistrySiteContextResolver(sitePublisherRegistry)
+
+const defaultWorkerId = siteConfig.publishCapabilities.publishing.workerId ?? 'site-a-publisher-worker'
+const defaultClaimTtlSeconds = siteConfig.publishCapabilities.publishing.claimTtlSecondsDefault ?? 300
 
 export async function runSiteAPublishJobById(params: {
   jobId: string
@@ -32,7 +38,7 @@ export async function runSiteAPublishJobById(params: {
   actorId?: string | null
   claimTtlSeconds?: number
 }): Promise<PublishJobRunnerResult> {
-  const { jobId, workerId = 'site-a-publisher-worker', actorId = null, claimTtlSeconds = 300 } = params
+  const { jobId, workerId = defaultWorkerId, actorId = null, claimTtlSeconds = defaultClaimTtlSeconds } = params
 
   return runPublishJobById({
     supabase: makeClient(),
@@ -41,6 +47,7 @@ export async function runSiteAPublishJobById(params: {
     actorId,
     claimTtlSeconds,
     resolvePublisher: resolveRegisteredPublisher,
+    resolveSiteContext: resolveRegisteredSiteContext,
     targetSiteDomain: siteAPublishRegistration.siteDomain,
   })
 }
@@ -50,9 +57,9 @@ export async function runNextSiteAPublishJob(params?: {
   actorId?: string | null
   claimTtlSeconds?: number
 }): Promise<PublishJobRunnerResult> {
-  const workerId = params?.workerId ?? 'site-a-publisher-worker'
+  const workerId = params?.workerId ?? defaultWorkerId
   const actorId = params?.actorId ?? null
-  const claimTtlSeconds = params?.claimTtlSeconds ?? 300
+  const claimTtlSeconds = params?.claimTtlSeconds ?? defaultClaimTtlSeconds
 
   return runNextEligiblePublishJob({
     supabase: makeClient(),
@@ -60,6 +67,7 @@ export async function runNextSiteAPublishJob(params?: {
     actorId,
     claimTtlSeconds,
     resolvePublisher: resolveRegisteredPublisher,
+    resolveSiteContext: resolveRegisteredSiteContext,
     targetSiteDomain: siteAPublishRegistration.siteDomain,
   })
 }

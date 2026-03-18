@@ -1,3 +1,5 @@
+import type { PublishSiteCapabilities } from '@shelly/publishing'
+
 /**
  * lib/site-config.ts
  *
@@ -32,6 +34,7 @@ if (!process.env.NEXT_PUBLIC_SITE_DOMAIN) {
 
 const domain = process.env.NEXT_PUBLIC_SITE_DOMAIN as string
 const name   = process.env.NEXT_PUBLIC_SITE_NAME ?? 'Shelly'
+const siteKey = process.env.NEXT_PUBLIC_SITE_KEY ?? 'site-b'
 
 // ── Theme tokens ───────────────────────────────────────────────────────────
 // Each token maps to a CSS custom property (--shelly-<token>).
@@ -88,6 +91,33 @@ const seo = {
  *  to '/blog' or another value to use a different URL structure. */
 const articlesPathPrefix = process.env.NEXT_PUBLIC_ARTICLES_PATH_PREFIX ?? '/articles'
 
+const publishCapabilities: PublishSiteCapabilities = {
+  layouts: {
+    policy: 'all_registered',
+  },
+  preview: {
+    enabled: true,
+    mode: 'read_only',
+  },
+  publishing: {
+    enabled: true,
+    targetType: 'minimal_phase9_validation',
+    workerId: 'site-b-publisher-worker',
+    claimTtlSecondsDefault: 300,
+  },
+  assets: {
+    enforceSlotMediaAssignments: false,
+    allowExternalImages: true,
+  },
+  workflow: {
+    adminWorkflowVisible: false,
+    requiresFinalApproval: false,
+  },
+  featureFlags: {
+    minimal_publishing_validation: true,
+  },
+}
+
 // ── Supabase ───────────────────────────────────────────────────────────────
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL as string
@@ -95,10 +125,12 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL as string
 // ── Export ─────────────────────────────────────────────────────────────────
 
 export const siteConfig = {
+  siteKey,
   domain,
   name,
   supabaseUrl,
   articlesPathPrefix,
+  publishCapabilities,
   theme,
   seo,
 } as const

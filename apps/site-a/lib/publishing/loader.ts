@@ -10,6 +10,7 @@ import type {
   SlotDefinition,
 } from '@shelly/rendering'
 import type { PublisherInput } from '@shelly/publishing'
+import { isLayoutEnabledForSite } from '@shelly/publishing'
 import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
 import { siteConfig } from '@/lib/site-config'
 import type {
@@ -327,6 +328,18 @@ function buildValidationIssues(params: {
     })
   }
 
+  if (params.layout && !isLayoutEnabledForSite(params.layout.layout_key, siteConfig.publishCapabilities)) {
+    issues.push({
+      code: 'layout_not_enabled_for_site',
+      message: `Layout key "${params.layout.layout_key}" is not enabled for ${siteConfig.siteKey}.`,
+      retryable: false,
+      details: {
+        layout_key: params.layout.layout_key,
+        site_key: siteConfig.siteKey,
+      },
+    })
+  }
+
   if (params.layout && params.slotRows.length === 0) {
     issues.push({
       code: 'layout_slots_missing',
@@ -366,7 +379,7 @@ function buildValidationIssues(params: {
   if (!safeSlug) {
     issues.push({
       code: 'slug_invalid',
-      message: `Slug "${params.slug}" is not URL-safe for site-a route mapping.`,
+      message: `Slug "${params.slug}" is not URL-safe for ${siteConfig.siteKey} route mapping.`,
       retryable: false,
       details: { slug: params.slug },
     })

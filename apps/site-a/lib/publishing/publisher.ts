@@ -34,14 +34,18 @@ function classifyError(error: unknown): SiteAPublishFailure {
   }
 }
 
-function mapToPublisherOutput(result: SiteAPublishResult): PublisherOutput {
+function mapToPublisherOutput(result: SiteAPublishResult, input: PublisherInput): PublisherOutput {
+  const siteIdentity = input.siteRegistration?.siteKey ?? input.siteTarget.site.slug
+
   if (result.ok) {
     return {
       status: 'published',
       published_url: result.published_url,
       provider_reference: result.published_record_id,
       metadata: {
+        site: siteIdentity,
         site_a_published_record_id: result.published_record_id,
+        publish_target: input.siteCapabilities.publishing.targetType ?? null,
         payload_hash: result.payload_hash,
         idempotency: result.idempotency,
       },
@@ -85,7 +89,7 @@ export async function publishWithSiteAAdapter(input: PublisherInput): Promise<Pu
         },
       }
 
-      return mapToPublisherOutput(failure)
+      return mapToPublisherOutput(failure, input)
     }
 
     const persisted = await persistSiteAPublishedPage({ payload: context.payload })
@@ -99,8 +103,8 @@ export async function publishWithSiteAAdapter(input: PublisherInput): Promise<Pu
       idempotency: persisted.idempotency,
     }
 
-    return mapToPublisherOutput(success)
+    return mapToPublisherOutput(success, input)
   } catch (error) {
-    return mapToPublisherOutput(classifyError(error))
+    return mapToPublisherOutput(classifyError(error), input)
   }
 }

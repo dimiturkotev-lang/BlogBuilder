@@ -60,6 +60,7 @@ export interface SiteAPublishValidationIssue {
     | 'final_approval_missing'
     | 'layout_missing'
     | 'layout_not_registered'
+    | 'layout_not_enabled_for_site'
     | 'layout_slots_missing'
     | 'required_slot_unassigned'
     | 'required_media_slot_missing_asset'

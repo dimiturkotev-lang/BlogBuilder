@@ -72,6 +72,9 @@ export interface PublisherInput {
   job: PublishJobRecord
   attempt_started_at: string
   correlation_id: string
+  siteTarget: PublishJobSiteTarget
+  siteRegistration: PublishSiteRegistration | null
+  siteCapabilities: PublishSiteCapabilities
 }
 
 export type PublisherHandler = (input: PublisherInput) => Promise<PublisherOutput>
@@ -90,9 +93,56 @@ export interface PublishSiteRoutingConfig {
   buildPermalink?: (context: PublishPermalinkContext) => string
 }
 
+export interface PublishSiteLayoutCapabilities {
+  policy: 'all_registered' | 'allow_list'
+  enabledLayoutKeys?: string[]
+}
+
+export interface PublishSitePreviewCapabilities {
+  enabled: boolean
+  mode?: 'full' | 'read_only' | 'disabled'
+}
+
+export interface PublishSitePublishingCapabilities {
+  enabled: boolean
+  targetType?: string
+  workerId?: string
+  claimTtlSecondsDefault?: number
+}
+
+export interface PublishSiteAssetCapabilities {
+  enforceSlotMediaAssignments?: boolean
+  allowExternalImages?: boolean
+  allowedMimeTypes?: string[]
+}
+
+export interface PublishSiteWorkflowCapabilities {
+  adminWorkflowVisible?: boolean
+  requiresFinalApproval?: boolean
+}
+
+export interface PublishSiteCapabilities {
+  layouts: PublishSiteLayoutCapabilities
+  preview: PublishSitePreviewCapabilities
+  publishing: PublishSitePublishingCapabilities
+  assets: PublishSiteAssetCapabilities
+  workflow: PublishSiteWorkflowCapabilities
+  featureFlags: Record<string, boolean>
+}
+
+export interface PublishSiteCapabilitiesInput {
+  layouts?: Partial<PublishSiteLayoutCapabilities>
+  preview?: Partial<PublishSitePreviewCapabilities>
+  publishing?: Partial<PublishSitePublishingCapabilities>
+  assets?: Partial<PublishSiteAssetCapabilities>
+  workflow?: Partial<PublishSiteWorkflowCapabilities>
+  featureFlags?: Record<string, boolean>
+}
+
 export interface PublishSiteConfig {
   metadata?: Record<string, unknown>
   routing?: PublishSiteRoutingConfig
+  capabilities?: PublishSiteCapabilitiesInput
 }
 
 export interface PublishSiteRegistration {
@@ -113,12 +163,18 @@ export interface PublishJobSiteTarget {
     name: string | null
     domain: string
     default_locale: string
+    capabilities?: unknown
   }
 }
 
 export interface PublishJobDispatchContext {
   job: PublishJobRecord
   siteTarget: PublishJobSiteTarget
+}
+
+export interface PublishResolvedSiteContext {
+  registration: PublishSiteRegistration | null
+  capabilities: PublishSiteCapabilities
 }
 
 export type PublisherOutput =

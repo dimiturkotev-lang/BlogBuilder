@@ -1,8 +1,11 @@
 import 'server-only'
 
 import { createClient } from '@supabase/supabase-js'
-import type { PublisherInput, PublisherOutput } from '@shelly/publishing'
-import { siteConfig } from '@/lib/site-config'
+import {
+  buildSitePermalink,
+  type PublisherInput,
+  type PublisherOutput,
+} from '@shelly/publishing'
 
 interface SiteBPublishFailure {
   retryable: boolean
@@ -22,17 +25,18 @@ function makeClient() {
   return createClient(supabaseUrl, serviceKey)
 }
 
-function normalizePrefix(prefix: string): string {
-  const trimmed = prefix.trim()
-  if (!trimmed) return '/articles'
-  if (trimmed === '/') return ''
-  if (!trimmed.startsWith('/')) return `/${trimmed}`
-  return trimmed
-}
+function buildPublishedUrl(input: PublisherInput, slug: string): string {
+  const path = buildSitePermalink(
+    {
+      siteTarget: input.siteTarget,
+      job: input.job,
+      slug,
+      locale: input.siteTarget.target_locale,
+    },
+    input.siteRegistration?.config?.routing,
+  )
 
-function buildPublishedUrl(slug: string): string {
-  const prefix = normalizePrefix(siteConfig.articlesPathPrefix)
-  return `https://${siteConfig.domain}${prefix}/${slug}`
+  return `https://${input.siteTarget.site.domain}${path}`
 }
 
 function classifyError(error: unknown): SiteBPublishFailure {
@@ -99,15 +103,17 @@ export async function publishWithSiteBAdapter(input: PublisherInput): Promise<Pu
     }
 
     const slug = await loadArticleSlug(input.job.article_version_id)
-    const publishedUrl = buildPublishedUrl(slug)
+    const publishedUrl = buildPublishedUrl(input, slug)
+    const siteIdentity = input.siteRegistration?.siteKey ?? input.siteTarget.site.slug
 
     return {
       status: 'published',
       published_url: publishedUrl,
-      provider_reference: `site-b:${input.job.id}`,
+      provider_reference: `${siteIdentity}:${input.job.id}`,
       metadata: {
-        site: 'site-b',
+        site: siteIdentity,
         article_slug: slug,
+        publish_target: input.siteCapabilities.publishing.targetType ?? null,
       },
     }
   } catch (error) {

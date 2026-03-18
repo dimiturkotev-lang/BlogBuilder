@@ -4,20 +4,19 @@ import type { PublishSiteRegistration } from '@shelly/publishing'
 import { publishWithSiteBAdapter } from './publisher'
 import { siteConfig } from '@/lib/site-config'
 
-const SITE_B_KEY = 'site-b'
-
 export const siteBPublishRegistration: PublishSiteRegistration = {
-  siteKey: SITE_B_KEY,
-  siteSlug: SITE_B_KEY,
+  siteKey: siteConfig.siteKey,
+  siteSlug: siteConfig.siteKey,
   siteDomain: siteConfig.domain,
   publisher: publishWithSiteBAdapter,
   config: {
     metadata: {
       site_name: siteConfig.name,
-      publish_target: 'minimal_phase9_validation',
+      publish_target: siteConfig.publishCapabilities.publishing.targetType,
     },
     routing: {
       articlesPathPrefix: siteConfig.articlesPathPrefix,
     },
+    capabilities: siteConfig.publishCapabilities,
   },
 }

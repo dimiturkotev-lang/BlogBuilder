@@ -2,10 +2,16 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
   PublishJobDispatchContext,
   PublishJobRecord,
+  PublishSiteCapabilitiesInput,
+  PublishResolvedSiteContext,
   PublishJobSiteTarget,
   PublisherHandler,
-  PublisherOutput,
 } from './types.js'
+import {
+  isPublishingEnabledForSite,
+  mergePublishSiteCapabilities,
+  normalizePublishSiteCapabilities,
+} from './site-capabilities.js'
 
 export interface PublishJobRunnerParams {
   supabase: SupabaseClient
@@ -15,6 +21,7 @@ export interface PublishJobRunnerParams {
   targetSiteDomain?: string
   claimTtlSeconds?: number
   resolvePublisher: (context: PublishJobDispatchContext) => Promise<PublisherHandler | null>
+  resolveSiteContext?: (context: PublishJobDispatchContext) => Promise<PublishResolvedSiteContext>
   onEvent?: (event: PublishRunnerEvent) => Promise<void> | void
 }
 
@@ -78,6 +85,14 @@ function asSingleRow<T>(data: T[] | null): T | null {
   return data[0] ?? null
 }
 
+function asCapabilitiesOverride(value: unknown): PublishSiteCapabilitiesInput | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+
+  return value as PublishSiteCapabilitiesInput
+}
+
 function asSiteTargetRow(data: unknown): PublishJobSiteTarget | null {
   if (!Array.isArray(data) || data.length === 0) return null
   const row = data[0] as {
@@ -90,6 +105,7 @@ function asSiteTargetRow(data: unknown): PublishJobSiteTarget | null {
       name: string | null
       domain: string
       default_locale: string
+      capabilities?: unknown
     }>
   }
 
@@ -154,7 +170,7 @@ async function loadSiteTargetForJob(params: {
 
   const targetResult = await supabase
     .from('content_request_targets')
-    .select('id, target_locale, sites!inner(id, slug, name, domain, default_locale)')
+    .select('id, target_locale, sites!inner(id, site_key, slug, name, domain, default_locale, capabilities)')
     .eq('id', job.content_request_target_id)
     .limit(1)
 
@@ -172,6 +188,7 @@ async function loadSiteTargetForJob(params: {
       name: string | null
       domain: string
       default_locale: string
+      capabilities?: unknown
     }>,
   })))
 
@@ -230,6 +247,7 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
     actorId,
     jobId,
     resolvePublisher,
+    resolveSiteContext,
     onEvent,
     claimTtlSeconds = 300,
     targetSiteDomain,
@@ -281,7 +299,59 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
   })
 
   const siteTarget = await loadSiteTargetForJob({ supabase, job: claimedJob })
-  const publisher = await resolvePublisher({ job: claimedJob, siteTarget })
+  const dispatchContext = { job: claimedJob, siteTarget }
+  const resolvedSiteContext = resolveSiteContext
+    ? await resolveSiteContext(dispatchContext)
+    : {
+      registration: null,
+      capabilities: normalizePublishSiteCapabilities(undefined),
+    }
+
+  const capabilityOverride = asCapabilitiesOverride(siteTarget.site.capabilities)
+  const effectiveSiteContext = {
+    ...resolvedSiteContext,
+    capabilities: mergePublishSiteCapabilities(
+      resolvedSiteContext.capabilities,
+      capabilityOverride,
+    ),
+  }
+
+  if (!isPublishingEnabledForSite(effectiveSiteContext.capabilities)) {
+    const retryRpc = await supabase.rpc('rpc_publish_job_retry', {
+      p_job_id: claimedJob.id,
+      p_worker_id: workerId,
+      p_error_code: 'SITE_PUBLISHING_DISABLED',
+      p_error_message: `Publishing is disabled for site ${siteTarget.site.domain}.`,
+      p_next_retry_at: null,
+      p_force_failed: true,
+    })
+
+    if (retryRpc.error) {
+      throw new Error(`Failed to mark publish-disabled job ${claimedJob.id} as failed: ${retryRpc.error.message}`)
+    }
+
+    await emitEvent({
+      supabase,
+      onEvent,
+      event: {
+        type: 'publish_job_failed',
+        jobId: claimedJob.id,
+        workerId,
+        siteDomain: siteTarget.site.domain,
+        reason: `Publishing disabled for ${siteTarget.site.domain}`,
+      },
+      actorId,
+    })
+
+    return {
+      outcome: 'failed',
+      jobId: claimedJob.id,
+      reason: `Publishing disabled for ${siteTarget.site.domain}`,
+      siteDomain: siteTarget.site.domain,
+    }
+  }
+
+  const publisher = await resolvePublisher(dispatchContext)
 
   if (!publisher) {
     const retryRpc = await supabase.rpc('rpc_publish_job_retry', {
@@ -337,6 +407,9 @@ export async function runPublishJobById(params: PublishJobRunnerParams): Promise
     job: claimedJob,
     attempt_started_at: attemptStartedAt,
     correlation_id: correlationId,
+    siteTarget,
+    siteRegistration: effectiveSiteContext.registration,
+    siteCapabilities: effectiveSiteContext.capabilities,
   })
 
   if (output.status === 'published') {
