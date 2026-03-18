@@ -182,7 +182,7 @@ export interface Gpt2Article {
   seo_description?: string
   seo_keywords?: string[]
   target_locale: string
-  version_notes?: string
+  version_notes?: string | null
 }
 
 export interface Gpt2Payload {

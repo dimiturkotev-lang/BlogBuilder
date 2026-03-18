@@ -45,6 +45,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
   ActionGuardResult,
+  Gpt2PreflightInput,
+  Gpt2PreflightResult,
   Gpt1RegenerationContext,
   Gpt1RegenerateActionResult,
   Gpt2RegenerationContext,
@@ -63,6 +65,181 @@ function generateRunId(): string {
     return globalThis.crypto.randomUUID()
   } catch {
     return `run_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+  }
+}
+
+function hasStructuredBriefSignal(row: {
+  brief_summary: string | null
+  seo_direction: string | null
+  key_takeaways: unknown
+}): boolean {
+  if (row.brief_summary?.trim()) return true
+  if (row.seo_direction?.trim()) return true
+
+  const kt = row.key_takeaways as Record<string, unknown> | null
+  if (!kt || typeof kt !== 'object' || Array.isArray(kt)) return false
+
+  const nonEmptyArray = (value: unknown): boolean => Array.isArray(value) && value.length > 0
+  const nonEmptyString = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0
+
+  return (
+    nonEmptyArray(kt['recommended_outline']) ||
+    nonEmptyArray(kt['questions_to_answer']) ||
+    nonEmptyArray(kt['facts_to_include']) ||
+    nonEmptyArray(kt['cautions_or_evidence_gaps']) ||
+    nonEmptyArray(kt['key_questions']) ||
+    nonEmptyArray(kt['important_facts']) ||
+    nonEmptyArray(kt['cautions']) ||
+    nonEmptyString(kt['source_summary']) ||
+    nonEmptyString(kt['claim_verification_summary']) ||
+    nonEmptyString(kt['article_goal'])
+  )
+}
+
+/**
+ * Shared GPT 2 preflight gate.
+ *
+ * Blocks generation unless:
+ * - the requested writer_handoff exists and belongs to the content_request
+ * - the handoff is the latest eligible handoff for this request
+ * - handoff instructions content is non-empty
+ * - brief has structured signal (key_takeaways / seo_direction / summary)
+ * - at least one source exists
+ * - at least one claim exists
+ */
+export async function validateGpt2Preflight(
+  client: SupabaseClient,
+  input: Gpt2PreflightInput,
+): Promise<Gpt2PreflightResult> {
+  const { content_request_id, handoff_id } = input
+
+  const [handoffByIdResult, latestEligibleHandoffResult] = await Promise.all([
+    client
+      .from('writer_handoffs')
+      .select('id, content_request_id, article_brief_id, handoff_status, handoff_summary, writing_instructions')
+      .eq('id', handoff_id)
+      .eq('content_request_id', content_request_id)
+      .maybeSingle(),
+    client
+      .from('writer_handoffs')
+      .select('id, handoff_status')
+      .eq('content_request_id', content_request_id)
+      .in('handoff_status', ['ready'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ])
+
+  if (handoffByIdResult.error) {
+    return {
+      guard: {
+        allowed: false,
+        reason: `Could not validate writer handoff for GPT 2 preflight: ${handoffByIdResult.error.message}`,
+        missing_prerequisites: ['writer_handoff_lookup_failed'],
+      },
+    }
+  }
+
+  const handoff = handoffByIdResult.data
+  const missing: string[] = []
+
+  if (!handoff) {
+    missing.push('writer_handoff_missing')
+  }
+
+  const latestEligibleHandoff = latestEligibleHandoffResult.data
+  if (!latestEligibleHandoff) {
+    missing.push('latest_eligible_handoff_missing')
+  } else if (latestEligibleHandoff.id !== handoff_id) {
+    missing.push('handoff_not_latest_eligible')
+  }
+
+  if (handoff && handoff.handoff_status !== 'ready') {
+    missing.push('handoff_not_ready')
+  }
+
+  if (handoff) {
+    const hasHandoffContent = Boolean(handoff.handoff_summary?.trim() || handoff.writing_instructions?.trim())
+    if (!hasHandoffContent) {
+      missing.push('handoff_content_empty')
+    }
+  }
+
+  let articleBriefId: string | null = handoff?.article_brief_id ?? null
+  if (handoff && !articleBriefId) {
+    missing.push('handoff_brief_link_missing')
+  }
+
+  let sourceCount = 0
+  let claimCount = 0
+  let structuredSignal = false
+
+  if (articleBriefId) {
+    const [briefResult, sourceCountResult, claimCountResult] = await Promise.all([
+      client
+        .from('article_briefs')
+        .select('id, brief_summary, seo_direction, key_takeaways')
+        .eq('id', articleBriefId)
+        .maybeSingle(),
+      client
+        .from('sources')
+        .select('id', { count: 'exact', head: true })
+        .eq('article_brief_id', articleBriefId),
+      client
+        .from('claims')
+        .select('id', { count: 'exact', head: true })
+        .eq('article_brief_id', articleBriefId),
+    ])
+
+    if (briefResult.error || !briefResult.data) {
+      missing.push('brief_missing_or_unreadable')
+    } else {
+      structuredSignal = hasStructuredBriefSignal(briefResult.data)
+      if (!structuredSignal) {
+        missing.push('brief_structured_signal_missing')
+      }
+    }
+
+    sourceCount = sourceCountResult.count ?? 0
+    claimCount = claimCountResult.count ?? 0
+
+    if (sourceCount < 1) {
+      missing.push('sources_missing')
+    }
+    if (claimCount < 1) {
+      missing.push('claims_missing')
+    }
+  }
+
+  if (missing.length > 0) {
+    const reason =
+      'GPT 2 preflight blocked. Missing prerequisites: ' +
+      missing.join(', ') +
+      `. Resolve GPT 1 lineage for content_request "${content_request_id}" before running GPT 2.`
+
+    return {
+      guard: {
+        allowed: false,
+        reason,
+        missing_prerequisites: missing,
+      },
+    }
+  }
+
+  return {
+    guard: {
+      allowed: true,
+      reason: 'GPT 2 preflight passed. Required lineage and context are present.',
+    },
+    context: {
+      content_request_id,
+      handoff_id,
+      article_brief_id: articleBriefId as string,
+      latest_eligible_handoff_id: (latestEligibleHandoff as { id: string }).id,
+      source_count: sourceCount,
+      claim_count: claimCount,
+      has_structured_brief_signal: structuredSignal,
+    },
   }
 }
 

@@ -84,11 +84,15 @@ export function parseGpt1Payload(raw: unknown): ParseGpt1Result {
     target_audience: p.brief.target_audience.trim(),
     tone: p.brief.tone?.trim() || undefined,
     brief_notes: p.brief.brief_notes?.trim() || undefined,
+    recommended_outline: p.brief.recommended_outline?.map((entry) => ({
+      heading: entry.heading.trim(),
+      description: entry.description ?? null,
+    })),
   }
 
   const handoff = {
     ...p.handoff,
-    summary: p.handoff.summary.trim(),
+    summary: p.handoff.summary?.trim() || p.handoff.writer_brief?.trim() || '',
     handoff_notes: p.handoff.handoff_notes?.trim() || undefined,
     preferred_structure: p.handoff.preferred_structure?.trim() || undefined,
   }

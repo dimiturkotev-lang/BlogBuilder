@@ -44,6 +44,12 @@
 import 'server-only'
 import OpenAI from 'openai'
 import { createClient } from '@supabase/supabase-js'
+import {
+  prepareGpt2Regeneration,
+  regenerateGpt2,
+  startGpt2Run,
+  validateGpt2Preflight,
+} from '@shelly/ingestion/admin'
 
 import { GPT2_SYSTEM_PROMPT } from '@/lib/ai/gpt2-system'
 import { GPT2_TEST_SCHEMA } from '@/lib/ai/gpt2-schema'
@@ -70,7 +76,7 @@ export interface Gpt2RunFailure {
   /** Optional extra details for server-side logging. */
   details?: string | null
   /** Phase of the pipeline where the failure occurred. */
-  phase: 'env' | 'fetch_handoff' | 'openai' | 'parse' | 'persist_draft' | 'persist_version'
+  phase: 'env' | 'fetch_handoff' | 'preflight' | 'openai' | 'parse' | 'ingest'
 }
 
 export type Gpt2RunResult = Gpt2RunSuccess | Gpt2RunFailure
@@ -171,6 +177,26 @@ function resolveEnv(): { ok: true; env: ResolvedEnv } | { ok: false; error: stri
   }
 }
 
+function logPreflightFailure(params: {
+  contentRequestId: string
+  handoffId: string
+  triggerSource: string
+  missingPrerequisites: string[]
+  reason: string
+}): void {
+  console.warn(
+    '[gpt2_preflight_failed]',
+    JSON.stringify({
+      event: 'gpt2_preflight_failed',
+      content_request_id: params.contentRequestId,
+      handoff_id: params.handoffId,
+      trigger_source: params.triggerSource,
+      missing_prerequisites: params.missingPrerequisites,
+      reason: params.reason,
+    }),
+  )
+}
+
 // ─── Public action ────────────────────────────────────────────────────────────
 
 /**
@@ -222,7 +248,48 @@ export async function runGpt2ForWriterHandoff(
     }
   }
 
-  // ── 3. Fetch full reviewed GPT 1 package ───────────────────────────────────
+  // ── 3. Shared GPT 2 preflight gate (before any OpenAI call) ──────────────
+  const triggerSource = 'apps/site-a/lib/actions/gpt2-action.ts:runGpt2ForWriterHandoff'
+  const preflight = await validateGpt2Preflight(supabase, {
+    content_request_id: writerHandoff.content_request_id,
+    handoff_id: writerHandoff.id,
+    trigger_source: triggerSource,
+  })
+
+  if (!preflight.guard.allowed) {
+    logPreflightFailure({
+      contentRequestId: writerHandoff.content_request_id,
+      handoffId: writerHandoff.id,
+      triggerSource,
+      missingPrerequisites: preflight.guard.missing_prerequisites ?? [],
+      reason: preflight.guard.reason,
+    })
+
+    return {
+      ok: false,
+      error: 'GPT 2 preflight blocked: required lineage/context is missing.',
+      details: preflight.guard.reason,
+      phase: 'preflight',
+    }
+  }
+
+  const regenerationGuard = await prepareGpt2Regeneration(
+    supabase,
+    writerHandoff.content_request_id,
+    writerHandoff.id,
+  )
+  if (!regenerationGuard.guard.allowed) {
+    return {
+      ok: false,
+      error: 'GPT 2 preflight blocked by regeneration guard.',
+      details: regenerationGuard.guard.reason,
+      phase: 'preflight',
+    }
+  }
+
+  const shouldRegenerate = Boolean(regenerationGuard.context?.current_draft_id)
+
+  // ── 4. Fetch full reviewed GPT 1 package ───────────────────────────────────
   const [briefResult, sourcesResult, claimsResult, requestResult] = await Promise.all([
     supabase
       .from('article_briefs')
@@ -325,10 +392,16 @@ export async function runGpt2ForWriterHandoff(
       minimum_depth: 'publishable_blog_draft',
       avoid: ['generic filler', 'section repetition', 'unsupported certainty'],
       enforce: ['outline alignment', 'question coverage', 'fact incorporation', 'caution handling'],
+      comparison_style_gate_targets: {
+        intro_min_prose_words: 100,
+        min_body_comparison_markers: 3,
+        min_conclusion_verdict_markers: 2,
+        min_conclusion_recommendation_markers: 1,
+      },
     },
   }
 
-  // ── 4. Build prompt input ──────────────────────────────────────────────────
+  // ── 5. Build prompt input ──────────────────────────────────────────────────
   const input = [
     '=== REVIEWED GPT 1 PACKAGE FOR GPT 2 ===',
     '',
@@ -338,10 +411,16 @@ export async function runGpt2ForWriterHandoff(
     'Write a complete, high-quality article package using the reviewed brief package above.',
     'Follow recommended_outline as the section backbone and answer all listed questions.',
     'Include listed facts, respect cautions/evidence gaps, and avoid unsupported claims.',
+    'For comparison-style topics (vs/alternatives/best-for), prioritize trade-off analysis in narrative prose, not feature lists.',
+    'For comparison-style topics, satisfy these depth targets in the generated content:',
+    '- intro should include at least ~100 words of narrative context;',
+    '- body should include at least 3 explicit comparison reasoning signals (compared/whereas/in contrast/however/trade-off/better fit/stronger/weaker);',
+    '- conclusion should include at least 2 verdict synthesis markers (overall/bottom line/ultimately/therefore/as a result/that said);',
+    '- conclusion should include at least 1 direct recommendation phrase (we recommend/choose/go with/best for/ideal for).',
     'Return JSON only that matches the provided schema.',
   ].join('\n').trim()
 
-  // ── 5. Call OpenAI ─────────────────────────────────────────────────────────
+  // ── 6. Call OpenAI ─────────────────────────────────────────────────────────
   let parsedRaw: unknown = null
 
   let modelUsed = model
@@ -412,99 +491,47 @@ export async function runGpt2ForWriterHandoff(
   }
   const parsed = parsedResult.data
 
-  // ── 6. Persist: article_drafts ─────────────────────────────────────────────
-  const { data: upsertedDraft, error: upsertDraftError } = await supabase
-    .from('article_drafts')
-    .insert({
-      content_request_id: writerHandoff.content_request_id,
-      article_brief_id: writerHandoff.article_brief_id,
-      writer_handoff_id: writerHandoff.id,
-      draft_status: 'raw',
-      title: parsed.article.title,
-      slug: parsed.article.slug,
-      excerpt: parsed.article.excerpt,
-      body_raw: null,
-      body_structured: parsed.body_structured,
-      seo_title: parsed.article.seo_title,
-      seo_description: parsed.article.seo_description,
-      seo_keywords: parsed.article.seo_keywords,
-      featured_image_plan: parsed.image_plan,
-      metadata: {
-        target_locale: parsed.article.target_locale,
-        version_notes: parsed.article.version_notes,
-        gpt2_run_id: parsed.run_id,
-      },
-      current_version_number: 1,
-      created_by: actorId ?? null,
-      updated_by: null,
-      last_reviewed_at: null,
-      last_reviewed_by: null,
-      revision_reason: null,
-      layout_id: null,
-      payload_hash: null,
-      run_id: null,
-    })
-    .select(`
-      id,
-      content_request_id,
-      article_brief_id,
-      writer_handoff_id,
-      draft_status,
-      title,
-      slug
-    `)
-    .single()
+  // ── 7. Persist via shared ingestion action path ───────────────────────────
+  const actionResult = shouldRegenerate
+    ? await regenerateGpt2(
+        supabase,
+        {
+          content_request_id: writerHandoff.content_request_id,
+          handoff_id: writerHandoff.id,
+          new_payload: {
+            ...parsed,
+            content_request_id: writerHandoff.content_request_id,
+            handoff_id: writerHandoff.id,
+            force_new_version: true,
+          },
+        },
+        actorId ?? null,
+      )
+    : await startGpt2Run(
+        supabase,
+        {
+          content_request_id: writerHandoff.content_request_id,
+          handoff_id: writerHandoff.id,
+          payload: parsed,
+        },
+        actorId ?? null,
+      )
 
-  if (upsertDraftError || !upsertedDraft) {
+  if (actionResult.action_blocked) {
     return {
       ok: false,
-      error: 'GPT 2 ran successfully but failed to save article_drafts.',
-      details: upsertDraftError?.message ?? null,
-      phase: 'persist_draft',
+      error: 'GPT 2 ingestion was blocked by guard checks.',
+      details: actionResult.guard.reason,
+      phase: 'ingest',
     }
   }
 
-  // ── 7. Persist: article_versions ──────────────────────────────────────────
-  const { data: insertedVersion, error: insertVersionError } = await supabase
-    .from('article_versions')
-    .insert({
-      article_draft_id: upsertedDraft.id,
-      version_number: 1,
-      version_status: 'raw',
-      title: parsed.article.title,
-      slug: parsed.article.slug,
-      excerpt: parsed.article.excerpt,
-      body_raw: null,
-      body_structured: parsed.body_structured,
-      seo_title: parsed.article.seo_title,
-      seo_description: parsed.article.seo_description,
-      seo_keywords: parsed.article.seo_keywords,
-      featured_image_plan: parsed.image_plan,
-      metadata: {
-        target_locale: parsed.article.target_locale,
-        gpt2_run_id: parsed.run_id,
-      },
-      version_notes: parsed.article.version_notes,
-      created_by: actorId ?? null,
-      layout_id: null,
-      layout_key_snap: null,
-    })
-    .select(`
-      id,
-      article_draft_id,
-      version_number,
-      version_status,
-      title,
-      slug
-    `)
-    .single()
-
-  if (insertVersionError || !insertedVersion) {
+  if (!actionResult.result.success) {
     return {
       ok: false,
-      error: 'Draft was saved, but saving article_versions failed.',
-      details: insertVersionError?.message ?? null,
-      phase: 'persist_version',
+      error: 'GPT 2 output failed shared ingestion validation/persistence.',
+      details: `${actionResult.result.error_code}: ${actionResult.result.message}`,
+      phase: 'ingest',
     }
   }
 
@@ -512,10 +539,10 @@ export async function runGpt2ForWriterHandoff(
   return {
     ok: true,
     data: {
-      draftId: upsertedDraft.id,
-      versionId: insertedVersion.id,
-      title: upsertedDraft.title,
-      slug: upsertedDraft.slug,
+      draftId: actionResult.result.data.draft_id,
+      versionId: actionResult.result.data.version_id,
+      title: parsed.article.title,
+      slug: parsed.article.slug,
       model: modelUsed,
       contentRequestId: writerHandoff.content_request_id,
       writerHandoffId: writerHandoff.id,

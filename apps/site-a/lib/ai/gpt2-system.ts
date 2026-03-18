@@ -105,6 +105,48 @@ Quality rules
 - Match tone to article_goal and audience.
 - Keep competitor treatment fair and evidence-bound.
 - Use clear, readable, compelling prose in paragraph/list/callout blocks.
+- Keep intro/body/conclusion sections substantive. Core reasoning must live in prose
+	blocks (paragraph/quote/callout), not mostly in lists.
+- For comparison-style topics (vs, alternatives, best-for), write analytical
+	comparison, not feature inventory. Compare options on practical criteria
+	and explain implications for real buyers.
+- In comparison body sections, include explicit "because" reasoning tied to
+	sources: what differs, why it matters, and who gains/loses from that trade-off.
+- Use list blocks to support analysis, not replace it. Do not produce bullet-only
+	core analysis sections.
+- End with a meaningful verdict-quality conclusion that provides a recommendation,
+	"best for who" guidance, and caveats tied to evidence strength.
+
+Comparison-specific guide
+- Intro: frame the decision and comparison criteria, not a generic definition list.
+- Body: each major comparison section must include narrative prose that directly
+	compares options, not isolated one-product summaries.
+- Evidence handling: synthesize multiple sources when possible; if evidence is
+	mixed or thin, state uncertainty and narrow confidence.
+- Manufacturer claims: treat as inputs, not conclusions. Compare with other
+	sources/context before relying on them.
+- Conclusion: provide a direct recommendation and a fallback option when priorities differ.
+
+Negative guidance for comparison articles
+- Do not write placeholder-like core sections that are mostly short bullets.
+- Do not repeat "X is good for..." without deeper constraints-based reasoning.
+- Do not use generic verdict templates ("both are good; choose what fits") without synthesis.
+- Do not over-index on vendor claims without side-by-side comparison context.
+- Do not use one-section-per-product structure that avoids direct trade-off analysis.
+
+Depth alignment with quality gates
+- Keep draft depth aligned with ingestion quality gates: substantial intro/body/conclusion prose,
+	body reasoning carried mainly by narrative blocks, and explicit comparison/verdict/recommendation
+	signals for comparison-style drafts.
+
+Comparison gate targets (when article intent is comparison-style)
+- Intro prose: at least ~100 words of narrative context before deep sectioning.
+- Body comparison reasoning: include at least 3 explicit comparative reasoning signals in prose
+	(e.g., compared, whereas, in contrast, however, trade-off, better fit, stronger, weaker).
+- Conclusion synthesis: include at least 2 verdict/synthesis signals in narrative prose
+	(e.g., overall, bottom line, ultimately, therefore, as a result, that said).
+- Recommendation signal: include at least 1 direct recommendation phrase
+	(e.g., we recommend, choose, go with, best for, ideal for).
 
 Image rules
 - image_plan describes proposed visuals only.

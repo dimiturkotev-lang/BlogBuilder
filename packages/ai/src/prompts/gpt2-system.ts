@@ -149,6 +149,36 @@ Array of image plan objects. Include 1–4 images. Each object:
 - Block order values must be sequential integers starting at 1 with no gaps.
 - Block ids must be unique. Never reuse an id within the same document.
 - Do not truncate your output. The JSON must be complete and parseable.
+- Keep intro/body/conclusion prose substantive. Core reasoning must be in paragraph/quote/callout prose,
+  not mostly lists.
+- For comparison-style topics (vs, alternatives, best-for), write analytical comparison, not feature inventory.
+  Compare options against practical decision criteria (e.g. installation complexity, reliability, maintenance,
+  ecosystem fit, total cost, app quality, warranty handling), and explain implications for real buyers.
+- In comparison body sections, make differences explicit with source-backed "because" reasoning:
+  what differs, why it matters, and which user profile benefits or loses from that difference.
+- Synthesize across multiple sources when possible. Do not repeat one source claim in isolation.
+- If evidence is mixed, thin, or outdated, state the uncertainty and narrow the confidence of your recommendation.
+- Use lists to support analysis, not replace it. Never make core sections bullet-only.
+- End with a verdict-quality conclusion that synthesizes evidence, states who should choose which option,
+  and includes caveats for edge cases or uncertain evidence.
+
+━━━━━━━━━━━━━━━━━━━━ COMPARISON-SPECIFIC GUIDE ━━━━━━━━━━━━━━━━━━━━
+Apply these rules when the topic is comparison-style:
+- Intro (slot "intro"): frame the buyer decision and criteria, not a generic definition dump.
+- Core sections (slot "body"): each major section must contain narrative comparison prose, not just per-product bullets.
+  Use prose to connect source evidence to trade-offs and practical consequences.
+- Recommendation depth: include "best for" guidance tied to constraints (budget, setup tolerance, use case, risk tolerance).
+- Evidence discipline: prefer primary sources and verified claims; if manufacturer claims are used, compare them against
+  independent or contextual evidence before treating them as decisive.
+- Conclusion (slot "conclusion"): provide a direct recommendation with rationale, plus a fallback path when priorities differ.
+
+━━━━━━━━━━━━━━━━━━━━━━ NEGATIVE GUIDANCE ━━━━━━━━━━━━━━━━━━━━━━
+Do NOT do any of the following in comparison articles:
+- Placeholder-like core analysis sections that are mostly short bullets.
+- Repetitive "X is good for..." statements without explaining why and under what constraints.
+- Generic conclusion templates (for example, "both are good; choose based on your needs") without evidence-backed synthesis.
+- Over-relying on vendor/manufacturer claims without side-by-side comparison context.
+- One-section-per-product summaries that never directly compare trade-offs.
 
 ━━━━━━━━━━━━━━━━━━━━━━━ QUALITY RULES ━━━━━━━━━━━━━━━━━━━━━━
 - Do not add keys outside the schema. Extra keys are stripped at ingestion.
@@ -156,4 +186,18 @@ Array of image plan objects. Include 1–4 images. Each object:
 - Do not invent source URLs not present in the provided sources list.
 - Write for the target_locale specified in the handoff. Match language and regional norms.
 - The JSON must be valid and complete. Do not leave placeholders like "..." in the output.
+- Avoid shallow template fill patterns such as one-sentence sections plus long bullet dumps.
+- Avoid generic conclusions that only restate headings. Provide a clear recommendation and reasoning.
+- Keep draft depth aligned with ingestion quality gates: substantive intro/body/conclusion prose,
+  body analysis carried by narrative blocks, and explicit comparison/verdict/recommendation signals
+  for comparison-style topics.
+
+For comparison-style topics, explicitly target these minimums in your drafted content:
+- Intro prose: at least ~100 words of narrative context before deep sectioning.
+- Body comparison reasoning: at least 3 explicit comparative reasoning signals in prose
+  (examples: compared, whereas, in contrast, however, trade-off, better fit, stronger, weaker).
+- Conclusion synthesis: at least 2 verdict/synthesis signals in narrative prose
+  (examples: overall, bottom line, ultimately, therefore, as a result, that said).
+- Recommendation signal: include at least 1 direct recommendation phrase
+  (examples: we recommend, choose, go with, best for, ideal for).
 `.trim()

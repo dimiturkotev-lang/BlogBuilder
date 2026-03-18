@@ -12,6 +12,7 @@ export {
 export {
   prepareGpt1Regeneration,
   prepareGpt2Regeneration,
+  validateGpt2Preflight,
   evaluateRetryEligibility,
 } from './actions.js'
 
@@ -43,6 +44,9 @@ export type {
   IngestionHistoryEntry,
   // Guard types
   ActionGuardResult,
+  Gpt2PreflightInput,
+  Gpt2PreflightContext,
+  Gpt2PreflightResult,
   Gpt1RegenerationContext,
   Gpt2RegenerationContext,
   Gpt1RegenerateActionResult,

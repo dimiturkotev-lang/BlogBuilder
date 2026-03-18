@@ -39,10 +39,10 @@ const PHASE_MESSAGES: Record<string, string> = {
   validation: 'Handoff ID is missing or invalid.',
   env: 'Server configuration error. Contact the system administrator.',
   fetch_handoff: 'Could not load the writer handoff. It may have been deleted.',
+  preflight: 'GPT2 run blocked: required preflight context is missing or not eligible.',
   openai: 'AI service error. Check your OpenAI quota and try again.',
   parse: 'AI returned an unexpected response format. Try again.',
-  persist_draft: 'AI completed but failed to save the draft. Try again.',
-  persist_version: 'Draft saved but version persistence failed. Check the database logs.',
+  ingest: 'GPT2 output was rejected during ingestion. Check prerequisites and try again.',
 }
 
 function getFriendlyError(result: Extract<TriggerGpt2Result, { ok: false }>): string {
@@ -54,6 +54,16 @@ function getFriendlyError(result: Extract<TriggerGpt2Result, { ok: false }>): st
     const compact = detail.length > 260 ? `${detail.slice(0, 257)}...` : detail
     return `AI service error: ${compact}`
   }
+
+  if (result.phase === 'preflight' || result.phase === 'ingest') {
+    const detail =
+      ('details' in result && typeof result.details === 'string' && result.details.trim().length > 0)
+        ? result.details.trim()
+        : result.error
+    const compact = detail.length > 260 ? `${detail.slice(0, 257)}...` : detail
+    return compact
+  }
+
   return PHASE_MESSAGES[result.phase] ?? 'An unexpected error occurred. Try again.'
 }
 

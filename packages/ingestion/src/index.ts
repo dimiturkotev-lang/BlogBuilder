@@ -84,6 +84,7 @@ export {
   getLatestIngestionRun,
   prepareGpt1Regeneration,
   prepareGpt2Regeneration,
+  validateGpt2Preflight,
   evaluateRetryEligibility,
   // Callable run actions — these are what Phase 6 admin server actions call
   startGpt1Run,
@@ -101,6 +102,9 @@ export type {
   IngestionHistoryEntry,
   // Guard types
   ActionGuardResult,
+  Gpt2PreflightInput,
+  Gpt2PreflightContext,
+  Gpt2PreflightResult,
   Gpt1RegenerationContext,
   Gpt2RegenerationContext,
   Gpt1RegenerateActionResult,

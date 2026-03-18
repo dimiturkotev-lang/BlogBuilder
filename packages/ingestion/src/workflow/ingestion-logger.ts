@@ -143,7 +143,8 @@ export async function logIngestionValidationFailed(
     agent: 'gpt1' | 'gpt2'
     errorCode: IngestionErrorCode
     message: string
-    stage: 'parse' | 'fk_check' | 'idempotency'
+    stage: 'parse' | 'fk_check' | 'idempotency' | 'editorial_quality'
+    validationDetails?: Record<string, unknown>
     actor?: string | null
   },
 ): Promise<void> {
@@ -154,7 +155,12 @@ export async function logIngestionValidationFailed(
     log_level: 'error',
     event_type: INGESTION_VALIDATION_FAILED,
     message: `GPT ${opts.agent === 'gpt1' ? '1' : '2'} ingestion validation failed: ${opts.message}`,
-    details: { agent: opts.agent, error_code: opts.errorCode, stage: opts.stage },
+    details: {
+      agent: opts.agent,
+      error_code: opts.errorCode,
+      stage: opts.stage,
+      ...(opts.validationDetails ?? {}),
+    },
     actor: opts.actor,
   })
 }

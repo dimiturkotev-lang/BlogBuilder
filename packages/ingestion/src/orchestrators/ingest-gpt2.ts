@@ -7,15 +7,16 @@
  *   3. FK pre-check: verify handoff row exists + belongs to this content_request
  *      — resolves article_brief_id from the handoff row
  *   4. Compute payload fingerprint (SHA-256 of content-meaningful fields)
- *   5. Idempotency check:
+ *   5. Editorial quality gate (hard-fail shallow drafts before persistence)
+ *   6. Idempotency check:
  *       a. No existing draft                                → new ingestion
  *       b. Existing draft, same hash or same run_id,
  *          and force_new_version is NOT true               → duplicate retry → return existing IDs
  *       c. Existing draft, force_new_version: true         → intentional regeneration → create new draft+version
  *       d. Existing draft, different hash, no force flag   → reject (draft_already_exists)
- *   6. Map the normalized payload to DB write shapes (entity mapper) — includes payload_hash + run_id
- *   7. Persist draft + version in FK-safe order
- *   8. Return a structured result with outcome: 'new_ingestion' | 'duplicate_retry' | 'regeneration'
+ *   7. Map the normalized payload to DB write shapes (entity mapper) — includes payload_hash + run_id
+ *   8. Persist draft + version in FK-safe order
+ *   9. Return a structured result with outcome: 'new_ingestion' | 'duplicate_retry' | 'regeneration'
  *
  * Outcome semantics:
  *   - outcome: 'new_ingestion'   — first draft for this content_request; rows written.
@@ -34,6 +35,7 @@ import { parseGpt2Payload } from '../parsers/index.js'
 import { mapGpt2Payload } from '../mappers/index.js'
 import { persistGpt2, Gpt2PersistResult } from '../persistence/index.js'
 import { computeGpt2Fingerprint } from '../idempotency/index.js'
+import { validateGpt2EditorialQuality } from '../validators/index.js'
 import {
   logIngestionStarted,
   logIngestionValidationFailed,
@@ -102,6 +104,38 @@ export async function ingestGpt2(
     contractVersion: Number(payload.contract_version ?? 0),
     actor,
   })
+
+  // ── Step 1b: Editorial quality gate (pre-persistence hard block) ─────────
+  const qualityResult = validateGpt2EditorialQuality(payload)
+  if (!qualityResult.ok) {
+    const failedRuleNames = qualityResult.failures.map((failure) => failure.rule)
+    const summary = failedRuleNames.join(', ')
+    const result = ingestionFail(
+      'gpt2_editorial_quality_failed',
+      `GPT 2 editorial quality gate rejected this draft (${qualityResult.failures.length} failed rules): ${summary}.`,
+      {
+        failed_rules: qualityResult.failures,
+        quality_metrics: qualityResult.metrics,
+        quality_thresholds: qualityResult.thresholds,
+      },
+    )
+
+    await logIngestionValidationFailed(client, {
+      contentRequestId,
+      agent: 'gpt2',
+      errorCode: result.error_code,
+      message: result.message,
+      stage: 'editorial_quality',
+      validationDetails: {
+        failed_rule_names: failedRuleNames,
+        failed_rule_count: qualityResult.failures.length,
+        quality_metrics: qualityResult.metrics,
+      },
+      actor,
+    })
+
+    return result
+  }
 
   // ── Step 2: FK pre-check — content_request must exist ─────────────────────
   const { data: contentRequest, error: crError } = await client

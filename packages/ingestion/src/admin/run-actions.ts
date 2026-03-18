@@ -72,7 +72,12 @@ import { ingestGpt1 } from '../orchestrators/ingest-gpt1.js'
 import { ingestGpt2 } from '../orchestrators/ingest-gpt2.js'
 import type { Gpt1IngestResult } from '../orchestrators/ingest-gpt1.js'
 import type { Gpt2IngestResult } from '../orchestrators/ingest-gpt2.js'
-import { evaluateRetryEligibility, prepareGpt1Regeneration, prepareGpt2Regeneration } from './actions.js'
+import {
+  evaluateRetryEligibility,
+  prepareGpt1Regeneration,
+  prepareGpt2Regeneration,
+  validateGpt2Preflight,
+} from './actions.js'
 import type {
   StartGpt1RunInput,
   StartGpt2RunInput,
@@ -138,6 +143,18 @@ export async function startGpt2Run(
   input: StartGpt2RunInput,
   actor?: string | null,
 ): Promise<RunActionResult<Gpt2IngestResult>> {
+  const preflight = await validateGpt2Preflight(client, {
+    content_request_id: input.content_request_id,
+    handoff_id: input.handoff_id,
+    trigger_source: 'packages/ingestion/src/admin/run-actions.ts:startGpt2Run',
+  })
+  if (!preflight.guard.allowed) {
+    return {
+      action_blocked: true,
+      guard: preflight.guard,
+    }
+  }
+
   const result = await ingestGpt2(client, input.payload, actor)
   return { action_blocked: false, result }
 }

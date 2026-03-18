@@ -14,6 +14,9 @@ importers:
 
   apps/site-a:
     dependencies:
+      '@shelly/ingestion':
+        specifier: workspace:*
+        version: link:../../packages/ingestion
       '@shelly/publishing':
         specifier: workspace:*
         version: link:../../packages/publishing

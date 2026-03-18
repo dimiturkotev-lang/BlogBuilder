@@ -155,6 +155,8 @@ export interface ActionGuardResult {
   allowed: boolean
   /** Human-readable explanation displayed in the admin UI. */
   reason: string
+  /** Machine-readable prerequisite keys missing for this action (if any). */
+  missing_prerequisites?: string[]
   /**
    * Non-blocking advisory — allowed but the admin should be aware.
    * Example: "A draft is currently in review. A new version will be created
@@ -251,6 +253,39 @@ export interface Gpt2RegenerateActionResult {
   guard: ActionGuardResult
   /** Populated only when `guard.allowed: true`. */
   context?: Gpt2RegenerationContext
+}
+
+// ─── GPT 2 preflight gate ───────────────────────────────────────────────────
+
+/**
+ * Input for GPT 2 preflight validation before generation begins.
+ */
+export interface Gpt2PreflightInput {
+  content_request_id: string
+  handoff_id: string
+  /** Human-readable trigger source/path for diagnostics and logging. */
+  trigger_source: string
+}
+
+/**
+ * Context returned by a successful GPT 2 preflight validation.
+ */
+export interface Gpt2PreflightContext {
+  content_request_id: string
+  handoff_id: string
+  article_brief_id: string
+  latest_eligible_handoff_id: string
+  source_count: number
+  claim_count: number
+  has_structured_brief_signal: boolean
+}
+
+/**
+ * Result returned by the shared GPT 2 preflight validator.
+ */
+export interface Gpt2PreflightResult {
+  guard: ActionGuardResult
+  context?: Gpt2PreflightContext
 }
 
 // ─── Run-action input types ───────────────────────────────────────────────────

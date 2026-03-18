@@ -47,7 +47,7 @@ export const Gpt2ArticleSchema = z.object({
   seo_description: z.string().optional(),
   seo_keywords: z.array(z.string()).optional(),
   target_locale: LocaleSchema,
-  version_notes: z.string().optional(),
+  version_notes: z.string().nullable().optional(),
 })
 
 // ─── Body blocks ──────────────────────────────────────────────────────────────

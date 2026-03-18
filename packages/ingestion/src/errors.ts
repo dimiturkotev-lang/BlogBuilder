@@ -53,6 +53,7 @@ export type IngestionErrorCode =
   | 'duplicate_block_id'
   | 'invalid_block_order'
   | 'empty_body'
+  | 'gpt2_editorial_quality_failed'
   | 'draft_already_exists'
   // DB / runtime
   | 'db_write_failed'

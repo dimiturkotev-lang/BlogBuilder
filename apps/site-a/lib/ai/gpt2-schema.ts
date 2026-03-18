@@ -15,13 +15,14 @@ export const GPT2_TEST_SCHEMA = {
         type: "object",
         additionalProperties: false,
         properties: {
-          title: { type: "string" },
+          title: { type: "string", minLength: 12 },
           slug: { type: "string" },
-          excerpt: { type: "string" },
-          seo_title: { type: "string" },
-          seo_description: { type: "string" },
+          excerpt: { type: "string", minLength: 80 },
+          seo_title: { type: "string", minLength: 30 },
+          seo_description: { type: "string", minLength: 90 },
           seo_keywords: {
             type: "array",
+            minItems: 3,
             items: { type: "string" },
           },
           target_locale: { type: "string" },
@@ -46,13 +47,20 @@ export const GPT2_TEST_SCHEMA = {
           layout_hint: { type: ["string", "null"] },
           blocks: {
             type: "array",
+            minItems: 8,
             items: {
               type: "object",
               additionalProperties: false,
               properties: {
                 id: { type: "string" },
-                type: { type: "string" },
-                slot: { type: "string" },
+                type: {
+                  type: "string",
+                  enum: ["heading", "paragraph", "list", "quote", "image", "callout"],
+                },
+                slot: {
+                  type: "string",
+                  enum: ["intro", "body", "conclusion"],
+                },
                 order: { type: "number" },
                 data: {
                   type: "object",
@@ -66,6 +74,7 @@ export const GPT2_TEST_SCHEMA = {
                     style: { type: ["string", "null"] },
                     items: {
                       type: ["array", "null"],
+                      minItems: 2,
                       items: {
                         type: "object",
                         additionalProperties: false,
