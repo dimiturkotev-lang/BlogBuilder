@@ -14,6 +14,8 @@
 
 // Types — single source of truth for the rendering contract
 export * from './types/index.js'
+export * from './payloads/article-page.js'
+export * from './seo/article-metadata.js'
 
 // Top-level renderer — the primary integration point for website apps
 export { ArticleRenderer } from './ArticleRenderer.js'

@@ -213,21 +213,9 @@ export interface ArticleListingResult {
   articles: ArticleListingCard[]
 }
 
-// ─── Published article payload ────────────────────────────────────────────────
+// ─── Article page payload contracts ───────────────────────────────────────────
 
-/**
- * Full published article payload shape delivered to website article pages.
- * This is the Phase 3 render payload extended with delivery + site envelopes.
- *
- * Produced by:
- *   lib/api.ts getPublishedArticle() → get_published_article_raw() DB function
- *   → payload_snapshot (Phase 5+) or build_render_payload() live assembly
- *   → Edge Function enrichment (Phase 5+) or lib/api.ts enrichment (Phase 4)
- *
- * slots is always an object (never null) for published articles.
- * Readiness was confirmed before publishing.
- */
-export interface PublishedArticlePayload {
+export interface ArticlePagePayloadBase {
   schema_version:  number
   assembled_at:    string
 
@@ -247,10 +235,42 @@ export interface PublishedArticlePayload {
   layout:           LayoutPayload
   slot_definitions: SlotDefinition[]
   slots:            Record<string, SlotAssignment[]>
-
-  delivery: DeliveryContext
-  site:     SiteContext
+  site:             SiteContext
 }
+
+export interface PreviewContext {
+  source: 'admin_final_preview' | 'draft_preview'
+  issue_count: number
+}
+
+export interface PreviewDeliveryContext extends DeliveryContext {
+  publish_mode: 'preview'
+}
+
+export interface PreviewArticlePayload extends ArticlePagePayloadBase {
+  delivery: PreviewDeliveryContext
+  preview: PreviewContext
+}
+
+// ─── Published article payload ────────────────────────────────────────────────
+
+/**
+ * Full published article payload shape delivered to website article pages.
+ * This is the Phase 3 render payload extended with delivery + site envelopes.
+ *
+ * Produced by:
+ *   lib/api.ts getPublishedArticle() → get_published_article_raw() DB function
+ *   → payload_snapshot (Phase 5+) or build_render_payload() live assembly
+ *   → Edge Function enrichment (Phase 5+) or lib/api.ts enrichment (Phase 4)
+ *
+ * slots is always an object (never null) for published articles.
+ * Readiness was confirmed before publishing.
+ */
+export interface PublishedArticlePayload extends ArticlePagePayloadBase {
+  delivery: DeliveryContext
+}
+
+export type ArticlePagePayload = PublishedArticlePayload | PreviewArticlePayload
 
 // ─── Raw DB function return shapes ────────────────────────────────────────────
 // Used internally by lib/api.ts to type the raw DB function responses before
@@ -300,5 +320,16 @@ export function isPublishedPayload(
     'version_id' in payload &&
     'slots' in payload &&
     (payload as PublishedArticlePayload).is_preview_ready === true
+  )
+}
+
+export function isPreviewPayload(
+  payload: unknown
+): payload is PreviewArticlePayload {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'preview' in payload &&
+    (payload as PreviewArticlePayload).delivery?.publish_mode === 'preview'
   )
 }

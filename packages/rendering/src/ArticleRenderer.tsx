@@ -1,8 +1,8 @@
-import type { PublishedArticlePayload } from './types/index.js'
+import type { ArticlePagePayload } from './types/index.js'
 import { resolveLayout } from './layouts/LayoutResolver.js'
 
 interface ArticleRendererProps {
-  payload: PublishedArticlePayload
+  payload: ArticlePagePayload
 }
 
 /**

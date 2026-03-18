@@ -3,7 +3,7 @@ import 'server-only'
 import { createClient } from '@supabase/supabase-js'
 import type {
   BlockPayload,
-  PublishedArticlePayload,
+  PreviewArticlePayload,
   ResolvedAsset,
   SlotAssignment,
   SlotDefinition,
@@ -44,7 +44,7 @@ export type FinalPreviewFetchResult =
   | {
       ok: true
       context: PreviewContext
-      payload: PublishedArticlePayload | null
+      payload: PreviewArticlePayload | null
       issues: PreviewIssue[]
     }
   | {
@@ -630,7 +630,7 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
   const slug = versionRow.slug as string
   const canonicalUrl = `https://${site.domain}${siteConfig.articlesPathPrefix}/${slug}`
 
-  const payload: PublishedArticlePayload = {
+  const payload: PreviewArticlePayload = {
     schema_version: 1,
     assembled_at: new Date().toISOString(),
     version_id: versionRow.id as string,
@@ -664,6 +664,10 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
       published_at: versionRow.created_at as string,
       canonical_url: canonicalUrl,
       publish_mode: 'preview',
+    },
+    preview: {
+      source: 'admin_final_preview',
+      issue_count: readinessIssues.length,
     },
     site: {
       site_id: site.id,

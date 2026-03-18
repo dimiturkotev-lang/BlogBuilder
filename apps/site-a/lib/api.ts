@@ -38,7 +38,11 @@ import type {
   RawAsset
 } from '@shelly/rendering'
 
-import { isRawFound }  from '@shelly/rendering'
+import {
+  isRawFound,
+  buildCanonicalArticleUrl,
+  buildPublishedArticlePayload,
+} from '@shelly/rendering'
 import { supabaseServer } from './supabase'
 import { siteConfig }    from './site-config'
 
@@ -56,88 +60,6 @@ function resolvePublicUrl(asset: RawAsset): string | null {
     .from(asset.storage_bucket)
     .getPublicUrl(asset.storage_path)
   return data?.publicUrl ?? null
-}
-
-/**
- * Walk a raw content payload (as returned by get_published_article_raw)
- * and replace every asset object with a public-safe version:
- *   - public_url resolved from storage_bucket + storage_path
- *   - storage_bucket, storage_path, file_size_bytes, asset_status,
- *     uploaded_by, file_name stripped (internal fields)
- *
- * The walk is structural — it mutates a deep clone, not the original.
- * Complexity is proportional to the number of slot assignments (typically
- * < 50 per article), so no performance concern at this scale.
- */
-function enrichPayloadAssets(
-  content: Record<string, unknown>
-): Record<string, unknown> {
-  // Deep clone to avoid mutating the raw DB response
-  const payload = structuredClone(content)
-
-  const slots = payload['slots'] as Record<string, unknown[]> | null
-  if (!slots || typeof slots !== 'object') return payload
-
-  for (const slotKey of Object.keys(slots)) {
-    const assignments = slots[slotKey]
-    if (!Array.isArray(assignments)) continue
-
-    for (const assignment of assignments) {
-      if (typeof assignment !== 'object' || assignment === null) continue
-      const a = assignment as Record<string, unknown>
-
-      // Enrich top-level asset field (present for asset_ref and image blocks)
-      if (a['asset'] && typeof a['asset'] === 'object') {
-        a['asset'] = enrichAssetObject(a['asset'] as RawAsset)
-      }
-
-      // Enrich asset nested inside an image block's data
-      const block = a['block'] as Record<string, unknown> | null
-      if (block && typeof block === 'object') {
-        const data = block['data'] as Record<string, unknown> | undefined
-        if (data && typeof data === 'object' && data['asset_id']) {
-          // asset_id is present; the top-level .asset field holds the resolved
-          // object. image_plan is an editorial planning field — strip it.
-          delete data['image_plan']
-        }
-      }
-    }
-  }
-
-  return payload
-}
-
-/**
- * Convert one raw asset object to a public-safe ResolvedAsset.
- * Strips internal-only fields and adds public_url.
- */
-function enrichAssetObject(raw: RawAsset): Record<string, unknown> {
-  const public_url = resolvePublicUrl(raw)
-  return {
-    asset_id:    raw.asset_id,
-    public_url:  public_url ?? '',
-    alt_text:    raw.alt_text,
-    caption:     raw.caption,
-    attribution: raw.attribution,
-    mime_type:   raw.mime_type,
-    width_px:    raw.width_px,
-    height_px:   raw.height_px
-    // Excluded: storage_bucket, storage_path, file_name,
-    //           file_size_bytes, asset_status, uploaded_by
-  }
-}
-
-/**
- * Build delivery.canonical_url from site domain + article slug when
- * publish_jobs.published_url is null (Phase 4 — before publishing automation).
- * Phase 5: publishing adapter will set published_url; this fallback becomes unused.
- */
-function buildCanonicalUrl(domain: string, slug: string): string {
-  // /articles/<slug> is Site A's article URL path convention.
-  // When Site B uses a different path prefix (/blog/<slug>), it sets its own
-  // path convention here or via an env var (NEXT_PUBLIC_ARTICLES_PATH_PREFIX).
-  const prefix = process.env.NEXT_PUBLIC_ARTICLES_PATH_PREFIX ?? '/articles'
-  return `https://${domain}${prefix}/${slug}`
 }
 
 // ---------------------------------------------------------------------------
@@ -225,9 +147,10 @@ export async function getSiteArticleListing(
     ...article,
     canonical_url:
       (article['published_url'] as string | null) ??
-      buildCanonicalUrl(
+      buildCanonicalArticleUrl(
         siteConfig.domain,
-        article['slug'] as string
+        article['slug'] as string,
+        siteConfig.articlesPathPrefix,
       )
   }))
 
@@ -278,28 +201,10 @@ export async function getAllPublishedSlugs(): Promise<string[]> {
  * which performs equivalent enrichment before sending the response.
  */
 function buildPublishedPayload(raw: RawFound): PublishedArticlePayload {
-  // Enrich asset public URLs and strip internal storage fields
-  const enrichedContent = enrichPayloadAssets(
-    raw.content as Record<string, unknown>
-  )
-
-  // Resolve canonical URL — published_url from DB or computed fallback
-  const article = enrichedContent['article'] as { slug: string }
-  const canonicalUrl =
-    raw.delivery.published_url ??
-    buildCanonicalUrl(siteConfig.domain, article.slug)
-
-  // Merge delivery and site context into the render payload.
-  // The render payload from build_render_payload() does not include these —
-  // they are added at this boundary layer.
-  return {
-    ...enrichedContent,
-    delivery: {
-      publish_job_id: raw.delivery.publish_job_id,
-      published_at:   raw.delivery.published_at,
-      canonical_url:  canonicalUrl,
-      publish_mode:   raw.delivery.publish_mode
-    },
-    site: raw.site
-  } as PublishedArticlePayload
+  return buildPublishedArticlePayload({
+    raw,
+    siteDomain: siteConfig.domain,
+    articlesPathPrefix: siteConfig.articlesPathPrefix,
+    resolveAssetPublicUrl: resolvePublicUrl,
+  })
 }

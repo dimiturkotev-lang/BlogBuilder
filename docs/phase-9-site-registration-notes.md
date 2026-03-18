@@ -72,3 +72,54 @@ This keeps multi-site growth additive and avoids hidden site-a assumptions in th
 - Add site-b operator automation endpoints/guardrails analogous to site-a if needed.
 - Add a richer site-b publish sink or reconciliation surface if delivery targets diverge.
 - Add site-b-specific admin controls while keeping shared runner/registry contracts unchanged.
+
+## Shared Preview + Published Page Contract (Scale Readiness)
+
+### What Moved Into Shared Code
+
+- `@shelly/rendering/src/types/index.ts` now defines a shared article page contract envelope:
+  - `ArticlePagePayloadBase`
+  - `PublishedArticlePayload`
+  - `PreviewArticlePayload`
+  - `ArticlePagePayload`
+- `@shelly/rendering/src/payloads/article-page.ts` now owns shared server-side payload assembly helpers:
+  - `buildPublishedArticlePayload(...)`
+  - `enrichPayloadAssets(...)`
+  - `buildCanonicalArticlePath(...)`
+  - `buildCanonicalArticleUrl(...)`
+  - `normalizeArticlesPathPrefix(...)`
+- `packages/rendering/src/index.ts` exports these helpers so all website apps consume one implementation.
+
+### What Stayed App-Local
+
+- Per-app Supabase transport and RPC calling remain in:
+  - `apps/site-a/lib/api.ts`
+  - `apps/site-b/lib/api.ts`
+- Route ownership, page wrappers, metadata wiring, and branding remain app-local:
+  - `app/articles/[slug]/page.tsx`
+  - `components/article/ArticleContent.tsx`
+  - `lib/seo.ts`
+  - `lib/site-config.ts`
+- Site A admin preview orchestration remains app-local, but now returns shared preview contract shape:
+  - `apps/site-a/lib/admin/final-preview.ts` now uses `PreviewArticlePayload`.
+
+### Duplication Removed
+
+- `apps/site-a/lib/api.ts` and `apps/site-b/lib/api.ts` previously duplicated:
+  - asset enrichment/field stripping
+  - canonical URL fallback logic
+  - published payload envelope assembly
+- Both apps now call the same shared helper contract from `@shelly/rendering` and keep only site configuration + transport glue.
+- `apps/site-a/lib/seo.ts` and `apps/site-b/lib/seo.ts` now share article-level SEO derivation via `@shelly/rendering/src/seo/article-metadata.ts`:
+  - field priority resolution for title/description/keywords/canonical URL
+  - OG image extraction from slot assignments with site fallback image
+  - default OG image list generation for root metadata
+
+### Future Site Adoption Pattern
+
+1. Add app-local RPC loader that fetches raw article data scoped by site domain.
+2. Call shared `buildPublishedArticlePayload(...)` with app domain/path prefix and asset URL resolver.
+3. Keep app-local route wrappers and metadata generation.
+4. For editorial preview, return `PreviewArticlePayload` and set preview-specific context only in app code.
+
+This keeps payload semantics consistent across sites while preserving app-specific routing, shell, and theme concerns.

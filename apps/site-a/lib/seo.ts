@@ -27,17 +27,16 @@
  */
 
 import type { Metadata }                from 'next'
-import type { PublishedArticlePayload } from '@shelly/rendering'
+import {
+  type PublishedArticlePayload,
+  type OgImage,
+  buildDefaultOgImages,
+  deriveArticleSeoFields,
+  resolveOgImages as resolveSharedOgImages,
+} from '@shelly/rendering'
 import { siteConfig }                   from './site-config'
 
 // ── Types ──────────────────────────────────────────────────────────────────
-
-export interface OgImage {
-  url:     string
-  width?:  number
-  height?: number
-  alt?:    string
-}
 
 // ── Article metadata ───────────────────────────────────────────────────────
 
@@ -64,44 +63,42 @@ export function buildArticleMetadata(
     }
   }
 
-  const { article, delivery } = payload
-  const canonicalUrl = delivery.canonical_url ?? undefined
-  const ogImages     = resolveOgImages(payload)
-  const description  = (article.seo_description ?? article.excerpt ?? undefined)
+  const seo = deriveArticleSeoFields(payload, {
+    defaultDescription: siteConfig.seo.description,
+    defaultOgImageUrl: siteConfig.seo.defaultOgImageUrl,
+  })
 
   return {
     // ── Text metadata ──────────────────────────────────────────────────────
-    title:       article.seo_title ?? article.title,
-    description,
-    keywords:    article.seo_keywords.length > 0
-      ? article.seo_keywords.join(', ')
-      : undefined,
+    title:       seo.title,
+    description: seo.description,
+    keywords:    seo.keywords,
 
     // ── Canonical URL ──────────────────────────────────────────────────────
     alternates: {
-      canonical: canonicalUrl
+      canonical: seo.canonicalUrl
     },
 
     // ── Open Graph ─────────────────────────────────────────────────────────
     openGraph: {
       type:          'article',
-      title:         article.seo_title ?? article.title,
-      description,
-      url:           canonicalUrl,
+      title:         seo.title,
+      description:   seo.description,
+      url:           seo.canonicalUrl,
       siteName:      siteConfig.name,
       locale:        siteConfig.seo.ogLocale,
-      publishedTime: delivery.published_at ?? undefined,
-      ...(ogImages.length > 0 ? { images: ogImages } : {})
+      publishedTime: seo.publishedTime,
+      ...(seo.ogImages.length > 0 ? { images: seo.ogImages } : {})
     },
 
     // ── Twitter / X card ───────────────────────────────────────────────────
     twitter: {
       card:        siteConfig.seo.twitterCard,
-      title:       article.seo_title ?? article.title,
-      description,
+      title:       seo.title,
+      description: seo.description,
       site:        siteConfig.seo.twitterSite ?? undefined,
-      ...(ogImages.length > 0
-        ? { images: [ogImages[0].url] }
+      ...(seo.ogImages.length > 0
+        ? { images: [seo.ogImages[0].url] }
         : {}
       )
     },
@@ -124,9 +121,7 @@ export function buildArticleMetadata(
  * Fields set here serve as fallbacks for pages that don't override them.
  */
 export function buildSiteMetadata(): Metadata {
-  const ogImages: OgImage[] = siteConfig.seo.defaultOgImageUrl
-    ? [{ url: siteConfig.seo.defaultOgImageUrl, width: 1200, height: 630 }]
-    : []
+  const ogImages: OgImage[] = buildDefaultOgImages(siteConfig.seo.defaultOgImageUrl)
 
   return {
     // title.template applies to all child pages: "Article Title | Site Name"
@@ -178,29 +173,5 @@ export function buildSiteMetadata(): Metadata {
  * source so the selection is explicit rather than positional.
  */
 export function resolveOgImages(payload: PublishedArticlePayload): OgImage[] {
-  for (const slotKey of Object.keys(payload.slots)) {
-    const assignments = payload.slots[slotKey] ?? []
-    for (const assignment of assignments) {
-      const asset = assignment.asset
-      if (asset?.public_url) {
-        return [{
-          url:    asset.public_url,
-          width:  asset.width_px  ?? undefined,
-          height: asset.height_px ?? undefined,
-          alt:    asset.alt_text  ?? undefined
-        }]
-      }
-    }
-  }
-
-  // Site-level fallback
-  if (siteConfig.seo.defaultOgImageUrl) {
-    return [{
-      url:    siteConfig.seo.defaultOgImageUrl,
-      width:  1200,
-      height: 630
-    }]
-  }
-
-  return []
+  return resolveSharedOgImages(payload, siteConfig.seo.defaultOgImageUrl)
 }
