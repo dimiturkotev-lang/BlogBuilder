@@ -6,9 +6,11 @@ import {
   runNextEligiblePublishJob,
   type PublishJobRunnerResult,
 } from '@shelly/publishing/runner'
-import type { PublishJobDispatchContext } from '@shelly/publishing'
-import { publishWithSiteAAdapter } from './publisher'
-import { siteConfig } from '@/lib/site-config'
+import {
+  createRegistryPublisherResolver,
+  createSitePublisherRegistry,
+} from '@shelly/publishing/registry'
+import { siteAPublishRegistration } from './site-registration'
 
 function makeClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -21,13 +23,8 @@ function makeClient() {
   return createClient(supabaseUrl, serviceKey)
 }
 
-async function resolveSiteAPublisher(context: PublishJobDispatchContext) {
-  if (context.siteTarget.site.domain !== siteConfig.domain) {
-    return null
-  }
-
-  return publishWithSiteAAdapter
-}
+const sitePublisherRegistry = createSitePublisherRegistry([siteAPublishRegistration])
+const resolveRegisteredPublisher = createRegistryPublisherResolver(sitePublisherRegistry)
 
 export async function runSiteAPublishJobById(params: {
   jobId: string
@@ -43,8 +40,8 @@ export async function runSiteAPublishJobById(params: {
     workerId,
     actorId,
     claimTtlSeconds,
-    resolvePublisher: resolveSiteAPublisher,
-    targetSiteDomain: siteConfig.domain,
+    resolvePublisher: resolveRegisteredPublisher,
+    targetSiteDomain: siteAPublishRegistration.siteDomain,
   })
 }
 
@@ -62,7 +59,7 @@ export async function runNextSiteAPublishJob(params?: {
     workerId,
     actorId,
     claimTtlSeconds,
-    resolvePublisher: resolveSiteAPublisher,
-    targetSiteDomain: siteConfig.domain,
+    resolvePublisher: resolveRegisteredPublisher,
+    targetSiteDomain: siteAPublishRegistration.siteDomain,
   })
 }

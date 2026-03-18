@@ -74,11 +74,41 @@ export interface PublisherInput {
   correlation_id: string
 }
 
+export type PublisherHandler = (input: PublisherInput) => Promise<PublisherOutput>
+
+export type PublishSiteKey = string
+
+export interface PublishPermalinkContext {
+  siteTarget: PublishJobSiteTarget
+  job: PublishJobRecord
+  slug: string
+  locale?: string | null
+}
+
+export interface PublishSiteRoutingConfig {
+  articlesPathPrefix?: string
+  buildPermalink?: (context: PublishPermalinkContext) => string
+}
+
+export interface PublishSiteConfig {
+  metadata?: Record<string, unknown>
+  routing?: PublishSiteRoutingConfig
+}
+
+export interface PublishSiteRegistration {
+  siteKey: PublishSiteKey
+  siteSlug: string
+  siteDomain?: string
+  publisher: PublisherHandler
+  config?: PublishSiteConfig
+}
+
 export interface PublishJobSiteTarget {
   content_request_target_id: string
   target_locale: string | null
   site: {
     id: string
+    site_key?: string | null
     slug: string
     name: string | null
     domain: string

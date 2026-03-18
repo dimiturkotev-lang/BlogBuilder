@@ -3,7 +3,7 @@ import type {
   PublishJobDispatchContext,
   PublishJobRecord,
   PublishJobSiteTarget,
-  PublisherInput,
+  PublisherHandler,
   PublisherOutput,
 } from './types.js'
 
@@ -14,7 +14,7 @@ export interface PublishJobRunnerParams {
   jobId?: string
   targetSiteDomain?: string
   claimTtlSeconds?: number
-  resolvePublisher: (context: PublishJobDispatchContext) => Promise<((input: PublisherInput) => Promise<PublisherOutput>) | null>
+  resolvePublisher: (context: PublishJobDispatchContext) => Promise<PublisherHandler | null>
   onEvent?: (event: PublishRunnerEvent) => Promise<void> | void
 }
 
@@ -85,6 +85,7 @@ function asSiteTargetRow(data: unknown): PublishJobSiteTarget | null {
     target_locale: string | null
     sites: Array<{
       id: string
+      site_key?: string | null
       slug: string
       name: string | null
       domain: string
@@ -166,6 +167,7 @@ async function loadSiteTargetForJob(params: {
     target_locale: row.target_locale,
     sites: row.sites as Array<{
       id: string
+      site_key?: string | null
       slug: string
       name: string | null
       domain: string

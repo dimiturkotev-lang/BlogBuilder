@@ -54,6 +54,9 @@ importers:
 
   apps/site-b:
     dependencies:
+      '@shelly/publishing':
+        specifier: workspace:*
+        version: link:../../packages/publishing
       '@shelly/rendering':
         specifier: workspace:*
         version: link:../../packages/rendering
