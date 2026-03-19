@@ -29,9 +29,9 @@ import { ArticleContent }                            from '@/components/article/
 // ISR: revalidate article pages every 60 seconds.
 export const revalidate = 60
 
-// slugs not in generateStaticParams → immediate 404 (no fallback SSR).
-// Set true to enable ISR fallback for articles published after last build.
-export const dynamicParams = false
+// Allow fallback SSR/ISR for slugs published after the last build.
+// Missing slugs still return 404 via notFound() below.
+export const dynamicParams = true
 
 // ── Static params ─────────────────────────────────────────────────────────
 

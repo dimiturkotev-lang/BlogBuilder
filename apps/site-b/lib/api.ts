@@ -102,7 +102,9 @@ export async function getPublishedArticle(
     return null
   }
 
-  return buildPublishedPayload(response)
+  const hydrated = await hydrateMissingSlots(response, slug)
+
+  return buildPublishedPayload(hydrated)
 }
 
 /**
@@ -202,4 +204,58 @@ function buildPublishedPayload(raw: RawFound): PublishedArticlePayload {
     articlesPathPrefix: siteConfig.articlesPathPrefix,
     resolveAssetPublicUrl: resolvePublicUrl,
   })
+}
+
+/**
+ * Temporary publish-read fallback:
+ * Some published rows contain a complete payload snapshot except `content.slots`.
+ * When that occurs, hydrate slots from site_a_published_pages.slot_assignments
+ * for the same site_id + slug so article bodies still render in website apps.
+ */
+async function hydrateMissingSlots(raw: RawFound, slug: string): Promise<RawFound> {
+  const content = raw.content as Record<string, unknown> | null
+  if (!content || typeof content !== 'object') return raw
+
+  const existingSlots = content['slots']
+  const hasExistingSlotsObject =
+    !!existingSlots &&
+    typeof existingSlots === 'object' &&
+    !Array.isArray(existingSlots) &&
+    Object.keys(existingSlots as Record<string, unknown>).length > 0
+
+  if (hasExistingSlotsObject) {
+    return raw
+  }
+
+  const { data, error } = await supabaseServer
+    .from('site_a_published_pages')
+    .select('slot_assignments')
+    .eq('site_id', raw.site.site_id)
+    .eq('slug', slug)
+    .order('published_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (error) {
+    console.error('[getPublishedArticle] slot hydration query error:', error.message, { slug })
+    return raw
+  }
+
+  const slotAssignments = data?.['slot_assignments'] as unknown
+  const isSlotsObject =
+    !!slotAssignments &&
+    typeof slotAssignments === 'object' &&
+    !Array.isArray(slotAssignments)
+
+  if (!isSlotsObject) {
+    return raw
+  }
+
+  return {
+    ...raw,
+    content: {
+      ...content,
+      slots: slotAssignments,
+    },
+  }
 }

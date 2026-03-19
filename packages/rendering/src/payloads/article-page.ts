@@ -40,9 +40,12 @@ function enrichAssetObject(
   raw: RawAsset,
   resolveAssetPublicUrl: (asset: RawAsset) => string | null,
 ): Record<string, unknown> {
+  const existingPublicUrl = asString((raw as unknown as Record<string, unknown>)['public_url'])
+  const resolvedPublicUrl = resolveAssetPublicUrl(raw)
+
   return {
     asset_id: raw.asset_id,
-    public_url: resolveAssetPublicUrl(raw) ?? '',
+    public_url: resolvedPublicUrl ?? existingPublicUrl ?? '',
     alt_text: raw.alt_text,
     caption: raw.caption,
     attribution: raw.attribution,
