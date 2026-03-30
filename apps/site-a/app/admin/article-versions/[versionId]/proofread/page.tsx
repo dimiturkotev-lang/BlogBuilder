@@ -102,16 +102,17 @@ export default async function DraftReviewPage({ params }: PageProps) {
     Request: true,
     'GPT1 Brief': true,
     'GPT2 Draft': gpt2Complete,
+    Translation: false,
     'Layout & Assets': Boolean(data.layoutKeySnap),
   } as const
-  const nextAction = data.layoutKeySnap
+  const nextAction = gpt2Complete
     ? {
-        label: 'Open final preview',
-        href: `/admin/article-versions/${data.versionId}/preview`,
+        label: 'Translate article',
+        href: `/admin/article-versions/${data.versionId}/translate`,
       }
     : {
-        label: 'Assign layout and assets',
-        href: `/admin/article-versions/${data.versionId}/layout-assets`,
+        label: 'Review and finalize draft',
+        actionTarget: 'Use the form below to proofread the GPT2 output.',
       }
 
   // ── 3. Render ──────────────────────────────────────────────────────────────
@@ -156,6 +157,7 @@ export default async function DraftReviewPage({ params }: PageProps) {
           { label: 'GPT1 Brief', href: `/admin/content-requests/${data.contentRequestId}/brief`, match: 'prefix' },
           { label: 'GPT2 Draft', href: `/admin/article-versions/${data.versionId}/proofread`, match: 'prefix' },
           { label: 'Layout & Assets', href: `/admin/article-versions/${data.versionId}/layout-assets`, match: 'prefix' },
+          { label: 'Translations', href: `/admin/article-versions/${data.versionId}/translate`, match: 'prefix' },
           { label: 'Preview', href: `/admin/article-versions/${data.versionId}/preview`, match: 'prefix' },
         ]}
       />

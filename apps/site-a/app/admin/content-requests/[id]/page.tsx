@@ -108,7 +108,7 @@ function getCurrentStep(detail: ContentRequestDetail): EditorialWorkflowStep {
     return 'GPT1 Brief'
   }
   if (!detail.draft) return 'GPT2 Draft'
-  if (!detail.latestVersion) return 'Layout & Assets'
+  if (!detail.latestVersion) return 'Translation'
 
   const approvalStatus = detail.latestVersion.final_approval_status
   const publishStatus = detail.latestVersion.publish_job_status
@@ -130,6 +130,7 @@ function getCompletionByStep(detail: ContentRequestDetail): Partial<Record<Edito
     Request: true,
     'GPT1 Brief': gpt1Ready,
     'GPT2 Draft': hasDraft,
+    Translation: hasDraft,
     'Layout & Assets': hasVersion,
     Preview: hasApproval,
     Approval: approvalComplete,
@@ -170,8 +171,8 @@ function getNextAction(detail: ContentRequestDetail): EditorialWorkflowNextActio
 
   if (!detail.latestVersion.final_approval_status) {
     return {
-      label: 'Assign layout and assets',
-      href: `/admin/article-versions/${detail.latestVersion.id}/layout-assets`,
+      label: 'Translate article',
+      href: `/admin/article-versions/${detail.latestVersion.id}/translate`,
     }
   }
 
@@ -325,6 +326,11 @@ export default async function ContentRequestDetailPage({ params }: PageProps) {
       {
         label: 'GPT2 Draft',
         href: `/admin/article-versions/${detail.latestVersion.id}/proofread`,
+        match: 'prefix' as const,
+      },
+      {
+        label: 'Translations',
+        href: `/admin/article-versions/${detail.latestVersion.id}/translate`,
         match: 'prefix' as const,
       },
       {

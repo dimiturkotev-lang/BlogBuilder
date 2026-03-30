@@ -70,6 +70,7 @@ export default async function LayoutAssetsPage({ params }: PageProps) {
           { label: 'GPT1 Brief', href: `/admin/content-requests/${data.contentRequestId}/brief`, match: 'prefix' },
           { label: 'GPT2 Draft', href: `/admin/article-versions/${data.versionId}/proofread`, match: 'prefix' },
           { label: 'Layout & Assets', href: `/admin/article-versions/${data.versionId}/layout-assets`, match: 'prefix' },
+          { label: 'Translations', href: `/admin/article-versions/${data.versionId}/translate`, match: 'prefix' },
           { label: 'Preview', href: `/admin/article-versions/${data.versionId}/preview`, match: 'prefix' },
         ]}
       />

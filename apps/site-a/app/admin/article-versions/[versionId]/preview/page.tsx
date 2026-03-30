@@ -86,6 +86,7 @@ export default async function FinalPreviewPage({ params }: PageProps) {
           { label: 'GPT1 Brief', href: `/admin/content-requests/${context.contentRequestId}/brief`, match: 'prefix' },
           { label: 'GPT2 Draft', href: `/admin/article-versions/${context.versionId}/proofread`, match: 'prefix' },
           { label: 'Layout & Assets', href: `/admin/article-versions/${context.versionId}/layout-assets`, match: 'prefix' },
+          { label: 'Translations', href: `/admin/article-versions/${context.versionId}/translate`, match: 'prefix' },
           { label: 'Preview', href: `/admin/article-versions/${context.versionId}/preview`, match: 'prefix' },
         ]}
       />

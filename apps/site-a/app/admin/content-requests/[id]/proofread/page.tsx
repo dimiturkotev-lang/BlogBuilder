@@ -119,6 +119,7 @@ export default async function ProofreadPage({ params }: PageProps) {
           { label: 'Request Overview', href: `/admin/content-requests/${id}`, match: 'exact' },
           { label: 'GPT1 Brief', href: `/admin/content-requests/${id}/brief`, match: 'prefix' },
           { label: 'GPT2 Draft', href: `/admin/content-requests/${id}/proofread`, match: 'prefix' },
+          { label: 'Translations', href: `/admin/article-versions/${data.versionId}/translate`, match: 'prefix' },
         ]}
       />
 
