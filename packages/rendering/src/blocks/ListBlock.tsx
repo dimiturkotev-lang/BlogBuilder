@@ -10,6 +10,8 @@ interface ListBlockProps {
  * Item ids (li_<8chars>) are used as React keys for stable reconciliation.
  */
 export function ListBlock({ data }: ListBlockProps) {
+  if (!Array.isArray(data.items) || data.items.length === 0) return null
+
   const Tag = data.style === 'ordered' ? 'ol' : 'ul'
 
   return (

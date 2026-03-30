@@ -4,6 +4,7 @@ export const EDITORIAL_WORKFLOW_STEPS = [
   'Request',
   'GPT1 Brief',
   'GPT2 Draft',
+  'Translation',
   'Layout & Assets',
   'Preview',
   'Approval',
@@ -167,7 +168,7 @@ export function EditorialWorkflowHeader({
           padding: 0;
           list-style: none;
           display: grid;
-          grid-template-columns: repeat(7, minmax(0, 1fr));
+          grid-template-columns: repeat(8, minmax(0, 1fr));
           gap: 0.45rem;
         }
 
