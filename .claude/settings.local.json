@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C C:ProjectsBlogBuilder ls-files packages/ingestion/dist/persistence/index.d.ts packages/ingestion/dist/mappers/gpt2-mapper.d.ts)"
+    ]
+  }
+}
