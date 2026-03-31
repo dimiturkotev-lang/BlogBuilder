@@ -732,7 +732,8 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
   const readinessIssues = buildReadinessIssues({ slotDefinitions, slots, blocks })
 
   const effectiveSlug = translationOverlay?.slug ?? (versionRow.slug as string)
-  const canonicalUrl = `https://${site.domain}${siteConfig.articlesPathPrefix}/${effectiveSlug}`
+  const localePrefix = translationOverlay ? '/pl' : ''
+  const canonicalUrl = `https://${site.domain}${localePrefix}${siteConfig.articlesPathPrefix}/${effectiveSlug}`
 
   const payload: PreviewArticlePayload = {
     schema_version: 1,

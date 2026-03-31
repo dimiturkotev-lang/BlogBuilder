@@ -19,7 +19,8 @@ export function FallbackLayout({
   layout,
   slot_definitions,
   slots,
-  delivery
+  delivery,
+  site
 }: LayoutProps) {
   const orderedDefs = [...slot_definitions].sort(
     (a, b) => a.display_order - b.display_order
@@ -55,7 +56,7 @@ export function FallbackLayout({
         )}
         {delivery.published_at && (
           <time dateTime={delivery.published_at} className="shelly-article__date">
-            {new Date(delivery.published_at).toLocaleDateString('en-US', {
+            {new Date(delivery.published_at).toLocaleDateString(site.target_locale ?? 'en', {
               year:  'numeric',
               month: 'long',
               day:   'numeric'

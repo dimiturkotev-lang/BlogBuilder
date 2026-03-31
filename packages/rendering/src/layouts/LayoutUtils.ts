@@ -26,10 +26,18 @@ export function hasAssignments(
   return (slots[slotKey] ?? []).length > 0
 }
 
-export function formatPublishedDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  })
+export function formatPublishedDate(iso: string, locale = 'en'): string {
+  try {
+    return new Date(iso).toLocaleDateString(locale, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    })
+  } catch {
+    return new Date(iso).toLocaleDateString('en', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    })
+  }
 }

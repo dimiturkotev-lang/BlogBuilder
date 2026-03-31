@@ -20,7 +20,8 @@ export function ComparisonLayout({
   layout,
   slot_definitions,
   slots,
-  delivery
+  delivery,
+  site
 }: LayoutProps) {
   const orderedSlots = resolveSlotOrder(layout.slot_order, slot_definitions)
   const heroSlot = orderedSlots.find((slot) => slot.slot_key === HERO_SLOT_KEY) ?? null
@@ -53,7 +54,7 @@ export function ComparisonLayout({
 
         {delivery.published_at && (
           <time dateTime={delivery.published_at} className="shelly-comparison__date">
-            Updated {formatPublishedDate(delivery.published_at)}
+            Updated {formatPublishedDate(delivery.published_at, site.target_locale)}
           </time>
         )}
       </header>

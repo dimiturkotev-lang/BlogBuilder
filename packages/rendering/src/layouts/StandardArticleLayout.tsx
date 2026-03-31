@@ -22,7 +22,8 @@ export function StandardArticleLayout({
   layout,
   slot_definitions,
   slots,
-  delivery
+  delivery,
+  site
 }: LayoutProps) {
   const orderedSlots = resolveSlotOrder(layout.slot_order, slot_definitions)
   const heroSlot = orderedSlots.find((slot) => slot.slot_key === HERO_SLOT_KEY) ?? null
@@ -56,7 +57,7 @@ export function StandardArticleLayout({
             dateTime={delivery.published_at}
             className="shelly-standard__date"
           >
-            {formatPublishedDate(delivery.published_at)}
+            {formatPublishedDate(delivery.published_at, site.target_locale)}
           </time>
         )}
       </header>

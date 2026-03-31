@@ -86,7 +86,7 @@ export function buildArticleMetadata(
       description:   seo.description,
       url:           seo.canonicalUrl,
       siteName:      siteConfig.name,
-      locale:        siteConfig.seo.ogLocale,
+      locale:        payload.site.target_locale?.replace('-', '_') ?? siteConfig.seo.ogLocale,
       publishedTime: seo.publishedTime,
       ...(seo.ogImages.length > 0 ? { images: seo.ogImages } : {})
     },
