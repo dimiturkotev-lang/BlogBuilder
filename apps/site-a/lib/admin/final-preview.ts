@@ -9,6 +9,7 @@ import type {
   SlotDefinition,
 } from '@shelly/rendering'
 import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
+import { loadApprovedTranslationOverlay } from '@/lib/admin/translation-overlay'
 import { siteConfig } from '@/lib/site-config'
 
 interface PreviewIssue {
@@ -620,6 +621,14 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
     context.publishJobCreatedAt = latestPublishJob.created_at
   }
 
+  const site = siteResult.data as SiteRow
+  const translationOverlay = await loadApprovedTranslationOverlay(
+    supabase,
+    versionRow.id as string,
+    'pl',
+    site.default_locale,
+  )
+
   const selectedLayoutId =
     (draftResult.data.layout_id as string | null) ??
     (versionRow.layout_id as string | null)
@@ -677,7 +686,9 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
 
   // Adapter note: this is the only app-local mapping from persisted JSON to
   // canonical @shelly/rendering block payload objects.
-  const blocks = adaptBodyStructuredToRenderableBlocks(versionRow.body_structured ?? null)
+  const blocks = translationOverlay
+    ? translationOverlay.bodyBlocks
+    : adaptBodyStructuredToRenderableBlocks(versionRow.body_structured ?? null)
   const slotAssetSelectionBySlot = extractSlotAssetSelections(versionRow.body_structured ?? null)
 
   const blockAssetIds = collectImageAssetIds(blocks)
@@ -720,9 +731,8 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
 
   const readinessIssues = buildReadinessIssues({ slotDefinitions, slots, blocks })
 
-  const site = siteResult.data as SiteRow
-  const slug = versionRow.slug as string
-  const canonicalUrl = `https://${site.domain}${siteConfig.articlesPathPrefix}/${slug}`
+  const effectiveSlug = translationOverlay?.slug ?? (versionRow.slug as string)
+  const canonicalUrl = `https://${site.domain}${siteConfig.articlesPathPrefix}/${effectiveSlug}`
 
   const payload: PreviewArticlePayload = {
     schema_version: 1,
@@ -738,12 +748,12 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
     invalid_assignment_count: 0,
     total_issue_count: 0,
     article: {
-      title: versionRow.title as string,
-      slug,
-      excerpt: versionRow.excerpt as string | null,
-      seo_title: versionRow.seo_title as string | null,
-      seo_description: versionRow.seo_description as string | null,
-      seo_keywords: (versionRow.seo_keywords as string[] | null) ?? [],
+      title: translationOverlay?.title ?? (versionRow.title as string),
+      slug: effectiveSlug,
+      excerpt: translationOverlay?.excerpt ?? (versionRow.excerpt as string | null),
+      seo_title: translationOverlay?.seoTitle ?? (versionRow.seo_title as string | null),
+      seo_description: translationOverlay?.seoDescription ?? (versionRow.seo_description as string | null),
+      seo_keywords: translationOverlay?.seoKeywords ?? (versionRow.seo_keywords as string[] | null) ?? [],
     },
     layout: {
       layout_key: layout.layout_key,
@@ -769,7 +779,7 @@ export async function fetchFinalPreviewData(versionId: string): Promise<FinalPre
       name: site.name,
       domain: site.domain,
       default_locale: site.default_locale,
-      target_locale: site.default_locale,
+      target_locale: translationOverlay ? 'pl' : site.default_locale,
     },
   }
 

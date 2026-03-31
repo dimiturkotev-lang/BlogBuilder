@@ -12,6 +12,7 @@ import type {
 import type { PublisherInput } from '@shelly/publishing'
 import { isLayoutEnabledForSite } from '@shelly/publishing'
 import { adaptBodyStructuredToRenderableBlocks } from '@/lib/admin/body-structured-rendering-adapter'
+import { loadApprovedTranslationOverlay } from '@/lib/admin/translation-overlay'
 import { siteConfig } from '@/lib/site-config'
 import type {
   SiteAPublishLoadedContext,
@@ -556,6 +557,10 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
 
   const draft = draftResult.data as DraftRow
   const version = versionResult.data as VersionRow
+  const targetLocale = siteTarget.target_locale ?? site.default_locale
+  const translationOverlay = await loadApprovedTranslationOverlay(
+    supabase, version.id, targetLocale, site.default_locale,
+  )
   const selectedLayoutId = version.layout_id ?? draft.layout_id
 
   let layout: LayoutRow | null = null
@@ -586,7 +591,9 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
     slotRows = (slotsResult.data ?? []) as LayoutSlotRow[]
   }
 
-  const blocks = adaptBodyStructuredToRenderableBlocks(version.body_structured ?? null)
+  const blocks = translationOverlay
+    ? translationOverlay.bodyBlocks
+    : adaptBodyStructuredToRenderableBlocks(version.body_structured ?? null)
   const slotDefinitions = buildSlotDefinitions(slotRows)
   const slotAssetSelectionBySlot = extractSlotAssetSelections(version.body_structured ?? null)
 
@@ -627,7 +634,8 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
     assetsById,
   })
 
-  const canonicalPath = buildCanonicalPath(version.slug)
+  const effectiveSlug = translationOverlay?.slug ?? version.slug
+  const canonicalPath = buildCanonicalPath(effectiveSlug)
   const canonicalUrl = `https://${site.domain}${canonicalPath}`
 
   const renderPayload: PublishedArticlePayload = {
@@ -644,12 +652,12 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
     invalid_assignment_count: 0,
     total_issue_count: 0,
     article: {
-      title: version.title,
-      slug: version.slug,
-      excerpt: version.excerpt,
-      seo_title: version.seo_title,
-      seo_description: version.seo_description,
-      seo_keywords: version.seo_keywords ?? [],
+      title: translationOverlay?.title ?? version.title,
+      slug: translationOverlay?.slug ?? version.slug,
+      excerpt: translationOverlay?.excerpt ?? version.excerpt,
+      seo_title: translationOverlay?.seoTitle ?? version.seo_title,
+      seo_description: translationOverlay?.seoDescription ?? version.seo_description,
+      seo_keywords: translationOverlay?.seoKeywords ?? version.seo_keywords ?? [],
     },
     layout: {
       layout_key: layout?.layout_key ?? 'unknown',
@@ -671,7 +679,7 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
       name: site.name ?? site.slug,
       domain: site.domain,
       default_locale: site.default_locale,
-      target_locale: siteTarget.target_locale ?? site.default_locale,
+      target_locale: targetLocale,
     },
   }
 
@@ -682,13 +690,13 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
       article_version_id: typedJob.article_version_id,
       publish_job_id: typedJob.id,
     },
-    slug: version.slug,
-    title: version.title,
-    excerpt: version.excerpt,
+    slug: translationOverlay?.slug ?? version.slug,
+    title: translationOverlay?.title ?? version.title,
+    excerpt: translationOverlay?.excerpt ?? version.excerpt,
     seo: {
-      seo_title: version.seo_title,
-      seo_description: version.seo_description,
-      seo_keywords: version.seo_keywords ?? [],
+      seo_title: translationOverlay?.seoTitle ?? version.seo_title,
+      seo_description: translationOverlay?.seoDescription ?? version.seo_description,
+      seo_keywords: translationOverlay?.seoKeywords ?? version.seo_keywords ?? [],
     },
     layout: {
       layout_id: layout?.id ?? '',
@@ -723,7 +731,7 @@ export async function loadSiteAPublishContext(input: PublisherInput): Promise<Si
     slotRows,
     slotDefinitions,
     slotAssignments,
-    slug: version.slug,
+    slug: effectiveSlug,
   })
 
   return {
